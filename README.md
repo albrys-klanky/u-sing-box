@@ -8,6 +8,10 @@ The universal proxy platform.
 
 https://sing-box.sagernet.org
 
+## Notice (AmneziaWG 3.1 Fork)
+
+This repository is a modified GPLv3 derivative fork of upstream `SagerNet/sing-box` (`v1.14.9`), adding an isolated native `"amneziawg"` endpoint implementation (`-tags with_awg`, version `1.14.9-awg3.1-fork`) with AmneziaWG 1.0/2.0/3.1 protocol support while leaving upstream `"wireguard"` untouched. This derivative binary (`sing-box-awg`) is not an official `SagerNet/sing-box` release. See [DESIGN.md](./DESIGN.md) and [REPORT.md](./REPORT.md) for architecture, build instructions (`scripts/build-awg-linux-amd64.sh`), and test results.
+
 ## License
 
 ```

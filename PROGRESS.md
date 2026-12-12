@@ -1,0 +1,23 @@
+# Implementation Progress
+
+- **Stage 0 (Environment Setup & Technical Design):** `PASSED (Gate 0)`
+  - Installed `tcpdump` (4.99.4), `iperf3` (3.16), and `go1.26.12 linux/amd64`.
+  - Cloned `SagerNet/sing-box` `v1.14.9` (SHA `45705f2fd5aaece9b64ee55802b5ec04e658c6a0`) and `SagerNet/wireguard-go` (`afd160a056dc45a17d04fad4c4647fa7144f00c5`).
+  - Baseline `sing-box` build (`DEFAULT_BUILD_TAGS_OTHERS` + `release/LDFLAGS`) and `option`/`schema` tests passed; `sagernet/wireguard-go` tests passed.
+  - Completed `DESIGN.md`.
+- **Stage 1 (Clean-Room `third_party/wireguard-awg`):** `PASSED (Gate 1)`
+  - Built local `github.com/local/wireguard-awg` engine implementing AWG 1.0/2.0/3.1 (`Jc/Jmin/Jmax`, `S1..S4`, ranged `H1..H4`, `I1..I5` CPS, `HeaderProtectionKey`, `ContentPaddingAddition`, `RandomTrailers`, `DisableCookies`, custom timers, ranged `persistent_keepalive_interval`) and conditional `device/`-isolated WARP `reserved`.
+  - Fixed `RoutineReadFromTUN` blocked-read `S4` offset shift and `RandomTrailers` + `S_i != S4` + wide-`H1..H4` disambiguation.
+  - Verified: `go test -v -race -count=10 ./device`, `go test -race ./...`, `go vet ./...`, `GOOS=windows go build ./conn/... ./device/... ./tun/...`, `GOOS=darwin go build ./conn/... ./device/... ./tun/...` all passed (exit 0).
+- **Stage 2 (`sing-box` Integration with `with_awg`):** `PASSED (Gate 2)`
+  - Added `"amneziawg"` (`with_awg` build tag, `!with_awg` stub) with `third_party/wireguard-awg` via `go.mod` without touching `transport/wireguard/` or `protocol/wireguard/`.
+  - Verified uncached `go test -v -race -count=1`: `./option/...` (1.055s) and `./transport/amneziawg/...` (1.038s) under `DEFAULT_BUILD_TAGS_OTHERS,with_awg`; `./protocol/amneziawg/...` under `with_gvisor,with_wireguard,with_awg` `-race` (1.072s) and under `DEFAULT_BUILD_TAGS_OTHERS,with_awg` (0.030s).
+  - Verified `CGO_ENABLED=0 GOOS=linux GOARCH=amd64` builds (`with_awg` version `1.14.9-awg3.1-fork` + `schema`, `!with_awg` stub error check, minimal `with_gvisor,with_awg`), empty `git diff transport/wireguard protocol/wireguard`, and `go list -deps` isolation.
+- **Stage 3A (Clean-Room `ip netns` E2E Matrix):** `PASSED (Gate 3A)`
+  - Fixed UDP GSO handshake coalescing bug caught by `verify-pcap` (`SendHandshakeInitiation` / `sendHandshakeBuffers` now transmit `I1..I5`, junk packets, and initiation individually so `veth`/NIC never coalesces pre-handshake packets).
+  - Passed all 5 automated `ip netns` E2E groups (`mtu 1500`, zero leftover namespaces/processes): Group 1 (Full AWG 3.1 + `tcpdump` proof `i1=True i5=True std_wg_plain=False`, AWG 2.0, AWG 1.0, disparate `S1..S4` + wide `H1..H4` + HPK + `RandomTrailers`, WARP `reserved` + `Jc`/`I1`, target domain resolution); Group 2 (original `wireguard` regression); Group 3 (multi-peer `system: false` and `system: true` kernel `awg` TUN + NAT roaming + peer source-IP isolation); Group 4A/4B (`detour` both orderings + VPS cascade 5 MiB TCP & 200x1100B UDP over MTU 1500); Group 5 (`-race` E2E + SIGINT/SIGTERM zero `DATA RACE` + link-flap/IP-change recovery).
+- **Stage 3B (Black-Box Interop vs `amneziawg-go`):** `PASSED (Gate 3B)`
+  - Built unmodified official `amnezia-vpn/amneziawg-go` tag `v3.1.20261116` (SHA `08fe3d33bbb116be09a6183d02609311b8b0c9e8`) outside repo and ran all 6 bidirectional UAPI interop scenarios (`oracle_cli <-> sb_srv` and `sb_cli <-> oracle_srv`) across Plain WG, AWG 2.0, and Full AWG 3.1 (`Jc/Jmin/Jmax`, `S1..S4=16`, ranged `H1..H4`, `I1..I5`, `HeaderProtectionKey`, `ContentPaddingAddition`, `RandomTrailers`, `DisableCookies`) with `tcpdump` `verify-pcap` verification (`std_wg_plain=False`).
+  - Removed temporary `/tmp/awg-oracle` and `/tmp/awg-interop.*` directories after completion.
+- **Stage 4 (Final Artifacts & `REPORT.md`):** `PASSED`
+  - Added `scripts/build-awg-linux-amd64.sh`, added GPLv3 derivative fork notice in `README.md`, and completed `REPORT.md` (upstream SHAs, file inventory, isolation proof, JSON schema docs, MTU guidance, example configs, and verified Gate 1/2/3A/3B results).
