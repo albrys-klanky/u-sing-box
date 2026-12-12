@@ -20,7 +20,7 @@
 - `go.mod` **never** uses `replace github.com/sagernet/wireguard-go => ...`.
 - `transport/wireguard/` and `protocol/wireguard/` remain **byte-for-byte untouched** (`git diff transport/wireguard protocol/wireguard` is empty) and continue importing `github.com/sagernet/wireguard-go`.
 - The new endpoint (`"type": "amneziawg"`) lives in isolated packages (`constant/`, `option/`, `transport/amneziawg/`, `protocol/amneziawg/`, `include/`) guarded by `-tags with_awg` (with an explicit `!with_awg` error stub).
-- To respect `sing-box`'s GPLv3 license and upstream naming restriction, the build script outputs a distinctly named binary (`sing-box-awg`) with a fork-tagged `constant.Version` (`1.14.9-awg3.1-fork`).
+- To respect `sing-box`'s GPLv3 license and upstream naming restriction, the build script outputs a distinctly named binary (`u-sing-box`) with a fork-tagged `constant.Version` (`1.14.9-u-sing-box`).
 
 ---
 

@@ -1,16 +1,14 @@
-# sing-box
+# u-sing-box
 
-The universal proxy platform.
+A GPLv3 derivative fork of [SagerNet/sing-box](https://github.com/SagerNet/sing-box) (`v1.14.9`) with native, isolated **AmneziaWG 1.0 / 2.0 / 3.1** (`"amneziawg"`) endpoint support (`-tags with_awg`).
 
-[![Packaging status](https://repology.org/badge/vertical-allrepos/sing-box.svg)](https://repology.org/project/sing-box/versions)
+## Notice
 
-## Documentation
+This repository (`u-sing-box`, derivative binary `u-sing-box`, version `1.14.9-u-sing-box`) is an independent modified GPLv3 derivative of upstream `SagerNet/sing-box` (`v1.14.9`). It is **not** an official `SagerNet/sing-box` release and is not affiliated with SagerNet.
 
-https://sing-box.sagernet.org
-
-## Notice (AmneziaWG 3.1 Fork)
-
-This repository is a modified GPLv3 derivative fork of upstream `SagerNet/sing-box` (`v1.14.9`), adding an isolated native `"amneziawg"` endpoint implementation (`-tags with_awg`, version `1.14.9-awg3.1-fork`) with AmneziaWG 1.0/2.0/3.1 protocol support while leaving upstream `"wireguard"` untouched. This derivative binary (`sing-box-awg`) is not an official `SagerNet/sing-box` release. See [DESIGN.md](./DESIGN.md) and [REPORT.md](./REPORT.md) for architecture, build instructions (`scripts/build-awg-linux-amd64.sh`), and test results.
+- Upstream `"wireguard"` (`transport/wireguard`, `protocol/wireguard`, `github.com/sagernet/wireguard-go`) is kept untouched and isolated.
+- See [DESIGN.md](./DESIGN.md) and [REPORT.md](./REPORT.md) for architecture, JSON configuration options, build instructions ([`scripts/build-awg-linux-amd64.sh`](./scripts/build-awg-linux-amd64.sh)), and E2E test results.
+- Upstream documentation: https://sing-box.sagernet.org
 
 ## License
 

@@ -6,13 +6,15 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 HELPER="${SCRIPT_DIR}/e2e_awg_helper.py"
 
 if [ -z "${BIN:-}" ]; then
-  if [ -x "${REPO_ROOT}/sing-box-awg" ]; then
+  if [ -x "${REPO_ROOT}/u-sing-box" ]; then
+    BIN="${REPO_ROOT}/u-sing-box"
+  elif [ -x "${REPO_ROOT}/sing-box-awg" ]; then
     BIN="${REPO_ROOT}/sing-box-awg"
   else
-    BIN="/tmp/sing-box-awg"
+    BIN="/tmp/u-sing-box"
   fi
 fi
-RACE_BIN="${RACE_BIN:-/tmp/sing-box-awg-race}"
+RACE_BIN="${RACE_BIN:-/tmp/u-sing-box-race}"
 RACE_BUILD_TAGS="${RACE_BUILD_TAGS:-with_gvisor,with_wireguard,with_awg}"
 SKIP_RACE_BUILD="${SKIP_RACE_BUILD:-0}"
 
@@ -840,7 +842,7 @@ group5_race_shutdown_and_link_flap() {
       cd "$REPO_ROOT"
       PATH="/usr/local/go/bin:$PATH" GOCACHE="$TMPDIR_E2E/gocache" \
         CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build -race \
-        -ldflags "-X 'github.com/sagernet/sing-box/constant.Version=1.14.9-awg3.1-fork' $(cat release/LDFLAGS)" \
+        -ldflags "-X 'github.com/sagernet/sing-box/constant.Version=1.14.9-u-sing-box' $(cat release/LDFLAGS)" \
         -tags "$RACE_BUILD_TAGS" \
         -o "$RACE_BIN" ./cmd/sing-box
     )

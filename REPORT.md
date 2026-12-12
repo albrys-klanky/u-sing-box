@@ -1,4 +1,4 @@
-# AmneziaWG 3.1 (`sing-box-awg`) Implementation Report
+# `u-sing-box` — AmneziaWG 3.1 Implementation Report
 
 ## 1. Upstream Versions & Commits
 
@@ -12,7 +12,7 @@
 **Supply-chain & licensing rules:**
 - Zero third-party forks were used or imported.
 - Original `wireguard` (`transport/wireguard/` and `protocol/wireguard/`) was **not modified** and has no `go.mod` `replace` rule.
-- Derivative builds use `sing-box-awg` with version `1.14.9-awg3.1-fork` and GPLv3 fork notice in `README.md`.
+- Derivative builds use `u-sing-box` with version `1.14.9-u-sing-box` and GPLv3 fork notice in `README.md`.
 
 ---
 
@@ -282,7 +282,7 @@ AmneziaWG 1.0 / 1.5 / 2.0 / 3.0 / 3.1 top-level fields (only explicitly configur
 
 ## 5. Build & Test Verification Summary
 
-- **Reproducible build script:** `./scripts/build-awg-linux-amd64.sh` (`CGO_ENABLED=0 GOOS=linux GOARCH=amd64`, `-tags "$(cat release/DEFAULT_BUILD_TAGS_OTHERS),with_awg"`, `-ldflags "-X 'github.com/sagernet/sing-box/constant.Version=1.14.9-awg3.1-fork' $(cat release/LDFLAGS)"`)
+- **Reproducible build script:** `./scripts/build-awg-linux-amd64.sh` (`CGO_ENABLED=0 GOOS=linux GOARCH=amd64`, `-tags "$(cat release/DEFAULT_BUILD_TAGS_OTHERS),with_awg"`, `-ldflags "-X 'github.com/sagernet/sing-box/constant.Version=1.14.9-u-sing-box' $(cat release/LDFLAGS)"`)
 - **Reproducible E2E matrix script:** `sudo ./scripts/e2e-awg-netns.sh`
 
 ### Gate 1 — Hybrid Clean-Room Engine (`third_party/wireguard-awg`)
@@ -298,7 +298,7 @@ AmneziaWG 1.0 / 1.5 / 2.0 / 3.0 / 3.1 top-level fields (only explicitly configur
 - `go test -race -count=1 -tags "with_gvisor,with_wireguard,with_awg" ./transport/amneziawg/... ./protocol/amneziawg/...` -> **PASS** (`transport/amneziawg` 1.043s, `protocol/amneziawg` 1.068s)
 - `go test -v -count=1 -tags "$(cat release/DEFAULT_BUILD_TAGS_OTHERS),with_awg" ./protocol/amneziawg/...` -> **PASS** (0.030s)
 - `!with_awg` negative check: `sing-box-no-awg check` exits 1 with `AmneziaWG is not included in this build, rebuild with -tags with_awg`
-- Minimal build (`-tags "with_gvisor,with_awg"`), `sing-box-awg version`, and `sing-box-awg schema` -> **PASS**
+- Minimal build (`-tags "with_gvisor,with_awg"`), `u-sing-box version`, and `u-sing-box schema` -> **PASS**
 
 ### Gate 3A — Clean-Room `ip netns` E2E Matrix (MTU 1500, All 5 Groups Passed)
 1. **Group 1 (`awg31` + `tcpdump` proof, `awg20`, `awg10`, `disparate` `S1..S4`/wide `H1..H4`, `warp_reserved` + target domain resolution):** `TCP_OK` (262 KiB + 64 KiB via `echo.awg.test`), `UDP_OK` (32x900B), `PCAP_OK total_udp=444 min_len=4 max_len=1412 i1=True i5=True std_wg_plain=False` -> **PASS**
