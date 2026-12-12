@@ -1,0 +1,190 @@
+name: u-sing-box CI
+
+on:
+  push:
+    branches:
+      - u-main
+  pull_request:
+    branches:
+      - u-main
+  workflow_dispatch:
+    inputs:
+      run_e2e:
+        description: "Run Linux netns E2E matrix (when scripts/e2e-awg-netns.sh is present)"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: u-sing-box-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/u-main' }}
+
+jobs:
+  build-and-unit:
+    name: Build & Unit Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      has_awg: ${{ steps.detect.outputs.has_awg }}
+      has_e2e: ${{ steps.detect.outputs.has_e2e }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '~1.26'
+          cache: true
+          cache-dependency-path: '**/go.sum'
+
+      - name: Detect repository features
+        id: detect
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "has_awg=$([ -f include/amneziawg.go ] && echo true || echo false)"
+            echo "has_awg_mod=$([ -d third_party/wireguard-awg ] && echo true || echo false)"
+            echo "has_e2e=$([ -f scripts/e2e-awg-netns.sh ] && echo true || echo false)"
+            echo "has_build_script=$([ -x scripts/build-awg-linux-amd64.sh ] && echo true || echo false)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Verify upstream WireGuard isolation
+        shell: bash
+        env:
+          HAS_AWG: ${{ steps.detect.outputs.has_awg }}
+        run: |
+          set -euo pipefail
+          git diff --exit-code 45705f2fd5aaece9b64ee55802b5ec04e658c6a0 -- transport/wireguard protocol/wireguard
+          if grep -Eq 'replace[[:space:]]+github\.com/sagernet/wireguard-go' go.mod; then
+            echo "Forbidden replace directive for github.com/sagernet/wireguard-go found in go.mod" >&2
+            exit 1
+          fi
+          if [ "${HAS_AWG}" = "true" ]; then
+            TAGS="$(tr -d '\n' < release/DEFAULT_BUILD_TAGS_OTHERS),with_awg"
+            DEPS="$(go list -tags "${TAGS}" -deps ./protocol/wireguard)"
+            grep -q '^github\.com/sagernet/wireguard-go' <<< "$DEPS"
+            if grep -q 'wireguard-awg' <<< "$DEPS"; then
+              echo "protocol/wireguard unexpectedly depends on wireguard-awg" >&2
+              exit 1
+            fi
+          fi
+
+      - name: Build without with_awg and verify stub
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAGS="$(tr -d '\n' < release/DEFAULT_BUILD_TAGS_OTHERS)"
+          BASE_LDFLAGS="$(tr -d '\n' < release/LDFLAGS)"
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
+            -trimpath \
+            -ldflags "${BASE_LDFLAGS}" \
+            -tags "${TAGS}" \
+            -o /tmp/u-sing-box-no-awg \
+            ./cmd/sing-box
+          /tmp/u-sing-box-no-awg version
+          if [ -f include/amneziawg_stub.go ]; then
+            printf '{"endpoints":[{"type":"amneziawg","tag":"awg-stub"}]}\n' > /tmp/awg-stub-check.json
+            if OUT="$(/tmp/u-sing-box-no-awg check -c /tmp/awg-stub-check.json 2>&1)"; then
+              echo "Expected non-zero exit when checking amneziawg without with_awg" >&2
+              exit 1
+            fi
+            echo "$OUT"
+            grep -q "with_awg" <<< "$OUT"
+            rm -f /tmp/awg-stub-check.json
+          fi
+          rm -f /tmp/u-sing-box-no-awg
+
+      - name: Vet and race-test third_party/wireguard-awg
+        if: steps.detect.outputs.has_awg_mod == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          (
+            cd third_party/wireguard-awg
+            go vet ./...
+            go test -race -count=1 ./...
+          )
+
+      - name: Vet, race-test, and build u-sing-box (with_awg)
+        if: steps.detect.outputs.has_awg == 'true'
+        shell: bash
+        env:
+          HAS_BUILD_SCRIPT: ${{ steps.detect.outputs.has_build_script }}
+        run: |
+          set -euo pipefail
+          TAGS="$(tr -d '\n' < release/DEFAULT_BUILD_TAGS_OTHERS),with_awg"
+          LDFLAGS="$(tr -d '\n' < release/LDFLAGS)"
+          go vet -tags "${TAGS}" ./option/... ./transport/amneziawg/... ./protocol/amneziawg/... ./include/...
+          go test -race -count=1 -tags "${TAGS}" -ldflags "${LDFLAGS}" ./option/... ./transport/amneziawg/... ./protocol/amneziawg/...
+          mkdir -p dist
+          if [ "${HAS_BUILD_SCRIPT}" = "true" ]; then
+            ./scripts/build-awg-linux-amd64.sh ./dist/u-sing-box-linux-amd64
+          else
+            CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
+              -trimpath \
+              -ldflags "-X 'github.com/sagernet/sing-box/constant.Version=1.14.9-u-sing-box' ${LDFLAGS}" \
+              -tags "${TAGS}" \
+              -o ./dist/u-sing-box-linux-amd64 \
+              ./cmd/sing-box
+          fi
+          ./dist/u-sing-box-linux-amd64 version
+          ./dist/u-sing-box-linux-amd64 schema > /dev/null
+          (cd dist && sha256sum u-sing-box-linux-amd64 > SHA256SUMS)
+
+      - name: Upload linux/amd64 artifact
+        if: steps.detect.outputs.has_awg == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: u-sing-box-linux-amd64
+          path: dist/
+          retention-days: 14
+
+  e2e-netns:
+    name: E2E Linux netns Matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: build-and-unit
+    if: needs.build-and-unit.outputs.has_e2e == 'true' && (github.event_name != 'workflow_dispatch' || inputs.run_e2e == true)
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '~1.26'
+          cache: true
+          cache-dependency-path: '**/go.sum'
+
+      - name: Ensure netns E2E tools (tcpdump, iproute2)
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v tcpdump >/dev/null || ! command -v ip >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends tcpdump iproute2
+          fi
+
+      - name: Build u-sing-box binary for E2E
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./scripts/build-awg-linux-amd64.sh /tmp/u-sing-box-e2e
+
+      - name: Run netns E2E matrix
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo env "PATH=$PATH" BIN=/tmp/u-sing-box-e2e ./scripts/e2e-awg-netns.sh
+          rm -f /tmp/u-sing-box-e2e /tmp/u-sing-box-race
