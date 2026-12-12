@@ -1,0 +1,23 @@
+version: 2
+updates:
+  # Root gomod version updates are intentionally omitted to keep upstream SagerNet/sing-box diff clean.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    target-branch: "u-main"
+    schedule:
+      interval: "weekly"
+    groups:
+      actions:
+        patterns:
+          - "*"
+
+  # Uncomment after feat/amneziawg-3.1 (introducing third_party/wireguard-awg/go.mod) is merged into u-main:
+  # - package-ecosystem: "gomod"
+  #   directory: "/third_party/wireguard-awg"
+  #   target-branch: "u-main"
+  #   schedule:
+  #     interval: "weekly"
+  #   groups:
+  #     wireguard-awg-deps:
+  #       patterns:
+  #         - "*"

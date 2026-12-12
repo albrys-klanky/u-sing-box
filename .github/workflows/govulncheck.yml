@@ -1,0 +1,86 @@
+name: Go Vulnerability Check
+
+on:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch: {}
+  pull_request:
+    branches:
+      - u-main
+    paths:
+      - 'go.mod'
+      - 'go.sum'
+      - 'third_party/wireguard-awg/go.mod'
+      - 'third_party/wireguard-awg/go.sum'
+      - '.github/workflows/govulncheck.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: govulncheck-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/u-main' }}
+
+jobs:
+  govulncheck:
+    name: govulncheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '~1.26'
+          cache: true
+          cache-dependency-path: '**/go.sum'
+
+      - name: Install govulncheck
+        shell: bash
+        run: go install golang.org/x/vuln/cmd/govulncheck@latest
+
+      - name: Scan root module (advisory)
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAGS="$(tr -d '\n' < release/DEFAULT_BUILD_TAGS_OTHERS)"
+          if [ -f include/amneziawg.go ]; then
+            TAGS="${TAGS},with_awg"
+          fi
+          set +e
+          govulncheck -tags "${TAGS}" ./... > /tmp/govulncheck-root.txt 2>&1
+          RC=$?
+          set -e
+          cat /tmp/govulncheck-root.txt
+          {
+            echo "### Root module (\`govulncheck -tags ...\` exit: ${RC})"
+            echo '```'
+            tail -n 120 /tmp/govulncheck-root.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          rm -f /tmp/govulncheck-root.txt
+          exit "$RC"
+
+      - name: Scan third_party/wireguard-awg (if present)
+        if: hashFiles('third_party/wireguard-awg/go.mod') != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +e
+          (cd third_party/wireguard-awg && govulncheck ./...) > /tmp/govulncheck-awg.txt 2>&1
+          RC=$?
+          set -e
+          cat /tmp/govulncheck-awg.txt
+          {
+            echo "### third_party/wireguard-awg (\`govulncheck\` exit: ${RC})"
+            echo '```'
+            tail -n 120 /tmp/govulncheck-awg.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          rm -f /tmp/govulncheck-awg.txt
+          exit "$RC"
