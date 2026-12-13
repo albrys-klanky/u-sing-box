@@ -1,4 +1,4 @@
-package amneziawg_test
+package awg_test
 
 import (
 	"context"
@@ -44,7 +44,7 @@ func checkConfigViaBoxNew(t *testing.T, configMap map[string]any) error {
 	return err
 }
 
-func TestProtocolAmneziaWGConfigsValidAndInvalid(t *testing.T) {
+func TestProtocolAWGConfigsValidAndInvalid(t *testing.T) {
 	t.Parallel()
 
 	t.Run("ClientFullAWG31", func(t *testing.T) {
@@ -52,7 +52,7 @@ func TestProtocolAmneziaWGConfigsValidAndInvalid(t *testing.T) {
 			"log": map[string]any{"level": "error"},
 			"endpoints": []any{
 				map[string]any{
-					"type":        "amneziawg",
+					"type":        "awg",
 					"tag":         "awg-out",
 					"address":     []string{"10.0.0.2/32"},
 					"private_key": genDummyKey(1),
@@ -98,7 +98,7 @@ func TestProtocolAmneziaWGConfigsValidAndInvalid(t *testing.T) {
 			"log": map[string]any{"level": "error"},
 			"endpoints": []any{
 				map[string]any{
-					"type":        "amneziawg",
+					"type":        "awg",
 					"tag":         "awg-srv",
 					"listen_port": 51820,
 					"address":     []string{"10.10.0.1/24"},
@@ -129,7 +129,7 @@ func TestProtocolAmneziaWGConfigsValidAndInvalid(t *testing.T) {
 
 	t.Run("NestedDetourBothOrderings", func(t *testing.T) {
 		outer := map[string]any{
-			"type":        "amneziawg",
+			"type":        "awg",
 			"tag":         "awg-outer",
 			"mtu":         1380,
 			"address":     []string{"10.20.0.2/32"},
@@ -144,7 +144,7 @@ func TestProtocolAmneziaWGConfigsValidAndInvalid(t *testing.T) {
 			},
 		}
 		inner := map[string]any{
-			"type":        "amneziawg",
+			"type":        "awg",
 			"tag":         "awg-inner",
 			"mtu":         1280,
 			"address":     []string{"10.30.0.2/32"},
@@ -178,7 +178,7 @@ func TestProtocolAmneziaWGConfigsValidAndInvalid(t *testing.T) {
 					"tag":         "d",
 				},
 				map[string]any{
-					"type":        "amneziawg",
+					"type":        "awg",
 					"tag":         "bad-detour",
 					"listen_port": 51820,
 					"detour":      "d",
@@ -195,7 +195,7 @@ func TestProtocolAmneziaWGConfigsValidAndInvalid(t *testing.T) {
 			"log": map[string]any{"level": "error"},
 			"endpoints": []any{
 				map[string]any{
-					"type":            "amneziawg",
+					"type":            "awg",
 					"tag":             "bad-reserved",
 					"address":         []string{"10.0.0.2/32"},
 					"private_key":     genDummyKey(11),

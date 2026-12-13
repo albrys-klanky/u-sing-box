@@ -1,4 +1,4 @@
-# `u-sing-box` — AmneziaWG 3.1 Implementation Report
+# `u-sing-box` — AmneziaWG 3.1 (`"type": "awg"`) Implementation Report
 
 ## 1. Upstream Versions & Commits
 
@@ -6,11 +6,11 @@
 |---|---|---|---|
 | Base application | `SagerNet/sing-box` | `v1.14.9` | `45705f2fd5aaece9b64ee55802b5ec04e658c6a0` |
 | WireGuard baseline engine (forked by `./third_party/wireguard-awg` & used directly by untouched `"wireguard"`) | `SagerNet/wireguard-go` | `v0.0.8-0.20261125120826-afd160a056dc` | `afd160a056dc45a17d04fad4c4647fa7144f00c5` |
-| External black-box interop oracle (Stage 3B only, removed after testing) | `amnezia-vpn/amneziawg-go` | `v3.1.20261116` | `08fe3d33bbb116be09a6183d02609311b8b0c9e8` |
+| Official AWG protocol reference & automated CI interop oracle | `amnezia-vpn/amneziawg-go` | `v3.1.20261116` | `08fe3d33bbb116be09a6183d02609311b8b0c9e8` |
 | Local hybrid AWG 3.1 engine | `./third_party/wireguard-awg` (`github.com/local/wireguard-awg`) | Local fork module in this repo | Committed on `feat/amneziawg-3.1` |
 
 **Supply-chain & licensing rules:**
-- Zero third-party forks were used or imported.
+- Zero unauthorized third-party `sing-box` forks were used or imported.
 - Original `wireguard` (`transport/wireguard/` and `protocol/wireguard/`) was **not modified** and has no `go.mod` `replace` rule.
 - Derivative builds use `u-sing-box` with version `1.14.9-u-sing-box` and GPLv3 fork notice in `README.md`.
 
@@ -18,40 +18,40 @@
 
 ## 2. File Inventory & Original `wireguard` Isolation
 
-### Modified `sing-box` Files (only 4 tracked upstream files)
+### Modified `sing-box` Files (minimal integration points)
 - `go.mod` — added `require github.com/local/wireguard-awg v0.0.0` and `replace github.com/local/wireguard-awg => ./third_party/wireguard-awg` (no `replace` on `github.com/sagernet/wireguard-go`)
-- `constant/proxy.go` — added `TypeAmneziaWG = "amneziawg"`
-- `include/registry.go` — registered `amneziawg` endpoint options/builder hooks
+- `constant/proxy.go` — added `TypeAWG = "awg"` and `"AWG"` display name
+- `include/registry.go` — registered `awg` endpoint options/builder hooks
 - `README.md` — added GPLv3 fork identification notice
 
 ### Added `sing-box` Files (`with_awg` build-tagged)
-- `option/amneziawg.go`, `option/amneziawg_test.go` — `AmneziaWGEndpointOptions`, `AmneziaWGPeer`, `AWGUint16Range`, `AWGUint32Range`, JSON Schema descriptors, round-trip & schema unit tests
-- `include/amneziawg.go` (`//go:build with_awg`), `include/amneziawg_stub.go` (`//go:build !with_awg`)
-- `transport/amneziawg/`: `endpoint.go`, `endpoint_options.go`, `endpoint_test.go`, `client_bind.go`, `device.go`, `device_stack.go`, `device_stack_gonet.go`, `device_stack_stub.go`, `device_system.go`, `device_system_stack.go`, `port.go`
-- `protocol/amneziawg/`: `endpoint.go`, `endpoint_test.go`
-- `third_party/wireguard-awg/` — isolated `github.com/local/wireguard-awg` fork of `SagerNet/wireguard-go` (`conn/`, `device/`, `ipc/`, `ratelimiter/`, `replay/`, `rwcancel/`, `tai64n/`, `tun/`, `go.mod`, `go.sum`) extended with independent AWG 1.0/2.0/3.1 protocol implementation + conditional `device/`-isolated WARP `reserved` support
-- Docs & scripts: `DESIGN.md`, `REPORT.md`, `scripts/build-awg-linux-amd64.sh`, `scripts/e2e-awg-netns.sh`, `scripts/e2e_awg_helper.py`
+- `option/awg.go`, `option/awg_test.go` — `AWGEndpointOptions`, `AWGPeer`, `AWGUint16Range`, `AWGUint32Range`, JSON Schema descriptors, round-trip, schema, and `FuzzAWGOptionJSON` fuzz tests
+- `include/awg.go` (`//go:build with_awg`), `include/awg_stub.go` (`//go:build !with_awg`)
+- `transport/awg/`: `endpoint.go`, `endpoint_options.go`, `endpoint_test.go`, `client_bind.go`, `device.go`, `device_stack.go`, `device_stack_gonet.go`, `device_stack_stub.go`, `device_system.go`, `device_system_stack.go`, `port.go`
+- `protocol/awg/`: `endpoint.go`, `endpoint_test.go`
+- `third_party/wireguard-awg/` — isolated `github.com/local/wireguard-awg` fork of `SagerNet/wireguard-go` (`25` modified upstream files: `+1276/-199`, plus `8` new `device/awg_*.go` files covering AWG 1.0–3.1 wire logic, conditional `device/`-isolated WARP `reserved` support, crypto/no-leak tests, wire-effect tests, and fuzzers)
+- Docs, CI & scripts: `DESIGN.md`, `REPORT.md`, `scripts/build-awg-linux-amd64.sh`, `scripts/e2e-awg-netns.sh`, `scripts/e2e-awg-interop.sh`, `scripts/e2e_awg_helper.py`, `.github/workflows/fuzz.yml`, `.github/workflows/u-sing-box-ci.yml`
 
 ### Isolation Proof
 - `git diff v1.14.9 -- transport/wireguard protocol/wireguard` -> **empty (0 bytes)**
 - `go list -tags "$(cat release/DEFAULT_BUILD_TAGS_OTHERS),with_awg" -deps ./protocol/wireguard` -> depends on `github.com/sagernet/wireguard-go`, **zero** `github.com/local/wireguard-awg`
-- `go list -tags "$(cat release/DEFAULT_BUILD_TAGS_OTHERS),with_awg" -deps ./protocol/amneziawg` -> depends on `github.com/local/wireguard-awg`, **zero** `github.com/sagernet/wireguard-go`
+- `go list -tags "$(cat release/DEFAULT_BUILD_TAGS_OTHERS),with_awg" -deps ./protocol/awg` -> depends on `github.com/local/wireguard-awg`, **zero** `github.com/sagernet/wireguard-go`
 - `go list -tags "$(cat release/DEFAULT_BUILD_TAGS_OTHERS)" -deps ./cmd/sing-box` (`!with_awg`) -> **zero** `github.com/local/wireguard-awg`
 
 ---
 
-## 3. JSON Configuration Reference (`"type": "amneziawg"`)
+## 3. JSON Configuration Reference (`"type": "awg"`)
 
-### Top-Level `AmneziaWGEndpointOptions`
+### Top-Level `AWGEndpointOptions`
 Base `WireGuardEndpointOptions`-compatible fields:
-- `type`: `"amneziawg"` (requires `-tags with_awg`; builds without `with_awg` fail config load with `"AmneziaWG is not included in this build, rebuild with -tags with_awg"`).
+- `type`: `"awg"` (requires `-tags with_awg`; builds without `with_awg` fail config load with `"AWG (AmneziaWG) is not included in this build, rebuild with -tags with_awg"`).
 - `system`: `bool` (default `false` gVisor userspace stack; `true` creates a Linux kernel TUN interface `awg*` / `name`).
 - `name`: `string` (interface name when `system: true`, defaults to auto-assigned `awg*`).
 - `mtu`: `uint32` (default `1408` when `s4 == 0`, else `max(1280, 1408 - s4)`).
 - `address`: `[]netip.Prefix` (tunnel interface IPv4/IPv6 CIDRs).
 - `private_key`: `string` (required, 32-byte base64 WireGuard private key).
 - `listen_port`: `uint16` (optional UDP listen port; invalid together with non-empty `detour`).
-- `peers`: `[]AmneziaWGPeer`.
+- `peers`: `[]AWGPeer`.
 - `udp_timeout`, `udp_mapping`, `udp_filtering`, `udp_nat_max`, `workers`, plus `DialerOptions` (`detour`, `domain_resolver`, `bind_interface`, `routing_mark`, etc.).
 
 AmneziaWG 1.0 / 1.5 / 2.0 / 3.0 / 3.1 top-level fields (only explicitly configured parameters are passed to `IpcSet`, preserving plain WG / AWG 1.0 / 2.0 / 3.1 compatibility):
@@ -65,7 +65,7 @@ AmneziaWG 1.0 / 1.5 / 2.0 / 3.0 / 3.1 top-level fields (only explicitly configur
 - `disable_cookies`: `bool` (disables DoS cookie-reply challenge under load).
 - Timing & handshake retry tuning (`AWGUint16Range` in seconds/count): `rekey_after_time`, `rekey_timeout`, `reject_after_time`, `keepalive_timeout`, `max_handshake_attempts`.
 
-### Peer `AmneziaWGPeer` Fields
+### Peer `AWGPeer` Fields
 - `address` (`string`, IP or domain), `port` (`uint16`) — optional in server mode (enables NAT & dynamic roaming peers).
 - `public_key` (`string`, required 32-byte base64), `pre_shared_key` (`string`, optional 32-byte base64), `allowed_ips` (`[]netip.Prefix`, required).
 - `persistent_keepalive_interval` (`AWGUint16Range`, integer or `"min-max"` range in seconds).
@@ -73,7 +73,7 @@ AmneziaWG 1.0 / 1.5 / 2.0 / 3.0 / 3.1 top-level fields (only explicitly configur
 
 ### MTU Recommendations (Linux x64 VPS, Physical / veth MTU 1500)
 - **Single-hop AWG:** Omit `mtu` to use the automatic default `max(1280, 1408 - s4)` (for example, `s4=16` yields `mtu=1392`; plain WG / `s4=0` yields `mtu=1408`). Leaves ample room for IP(20/40) + UDP(8) + `S4` + WG transport header(16) + AEAD tag(16) + random content padding/trailers within MTU 1500.
-- **Nested AWG-in-AWG (`detour` or VPS cascade over MTU 1500):** Set outer tunnel `mtu: 1380` (with `s4 <= 24`) and inner tunnel `mtu: 1280` (verified in E2E Group 4 with 5 MiB TCP streams and 200x1100B UDP datagrams over strict MTU 1500 links with zero PMTUD blackhole).
+- **Nested AWG-in-AWG (`detour` or VPS cascade over MTU 1500):** Set outer tunnel `mtu: 1380` (with `s4 <= 24`) and inner tunnel `mtu: 1280` (verified in E2E Group 4 and Interop Scenarios 3–4 over strict MTU 1500 links with zero PMTUD blackhole).
 
 ---
 
@@ -92,7 +92,7 @@ AmneziaWG 1.0 / 1.5 / 2.0 / 3.0 / 3.1 top-level fields (only explicitly configur
   ],
   "endpoints": [
     {
-      "type": "amneziawg",
+      "type": "awg",
       "tag": "awg-out",
       "address": ["10.201.0.2/32", "fd00:201::2/128"],
       "private_key": "<CLIENT_PRIVATE_KEY_BASE64>",
@@ -141,7 +141,7 @@ AmneziaWG 1.0 / 1.5 / 2.0 / 3.0 / 3.1 top-level fields (only explicitly configur
 {
   "endpoints": [
     {
-      "type": "amneziawg",
+      "type": "awg",
       "tag": "awg-srv",
       "system": false,
       "listen_port": 51820,
@@ -184,7 +184,7 @@ AmneziaWG 1.0 / 1.5 / 2.0 / 3.0 / 3.1 top-level fields (only explicitly configur
   ],
   "endpoints": [
     {
-      "type": "amneziawg",
+      "type": "awg",
       "tag": "awg-outer",
       "mtu": 1380,
       "address": ["10.210.0.2/32"],
@@ -203,7 +203,7 @@ AmneziaWG 1.0 / 1.5 / 2.0 / 3.0 / 3.1 top-level fields (only explicitly configur
       ]
     },
     {
-      "type": "amneziawg",
+      "type": "awg",
       "tag": "awg-inner",
       "mtu": 1280,
       "detour": "awg-outer",
@@ -236,7 +236,7 @@ AmneziaWG 1.0 / 1.5 / 2.0 / 3.0 / 3.1 top-level fields (only explicitly configur
 {
   "endpoints": [
     {
-      "type": "amneziawg",
+      "type": "awg",
       "tag": "awg-in",
       "mtu": 1380,
       "listen_port": 51820,
@@ -251,7 +251,7 @@ AmneziaWG 1.0 / 1.5 / 2.0 / 3.0 / 3.1 top-level fields (only explicitly configur
       ]
     },
     {
-      "type": "amneziawg",
+      "type": "awg",
       "tag": "awg-out",
       "mtu": 1280,
       "address": ["10.212.0.2/32"],
@@ -284,34 +284,33 @@ AmneziaWG 1.0 / 1.5 / 2.0 / 3.0 / 3.1 top-level fields (only explicitly configur
 
 - **Reproducible build script:** `./scripts/build-awg-linux-amd64.sh` (`CGO_ENABLED=0 GOOS=linux GOARCH=amd64`, `-tags "$(cat release/DEFAULT_BUILD_TAGS_OTHERS),with_awg"`, `-ldflags "-X 'github.com/sagernet/sing-box/constant.Version=1.14.9-u-sing-box' $(cat release/LDFLAGS)"`)
 - **Reproducible E2E matrix script:** `sudo ./scripts/e2e-awg-netns.sh`
+- **Reproducible Interop oracle script:** `sudo ./scripts/e2e-awg-interop.sh` (runs in CI alongside `e2e-awg-netns.sh` against pinned `amnezia-vpn/amneziawg-go` `v3.1.20261116` / `08fe3d33bbb116be09a6183d02609311b8b0c9e8`)
+- **Scheduled continuous fuzzing:** `.github/workflows/fuzz.yml` (daily `cron: '17 3 * * *'` + `workflow_dispatch`, running `FuzzAWGParseCPS`, `FuzzAWGParseUintRange`, `FuzzAWGReceiveAndDemux`, `FuzzValidateCPSSyntax`, and `FuzzAWGOptionJSON`)
 
 ### Gate 1 — Hybrid Engine (`third_party/wireguard-awg`)
-- `go test -v -race -count=10 ./device` -> **PASS** (`10/10` iterations)
-- `go -C third_party/wireguard-awg test -race -count=1 ./...` -> **PASS** (`device` 2.790s after final GSO handshake fix)
-- `go vet ./...`, `GOOS=windows go build ./conn/... ./device/... ./tun/...`, `GOOS=darwin go build ./conn/... ./device/... ./tun/...` -> **PASS**
-- Engine catches resolved in Gate 1 / Gate 3A:
-  1. Blocked `RoutineReadFromTUN` reads starting at `s4=0` before `IpcSet` now realign packets in place when `s4` changes dynamically.
-  2. `SendHandshakeInitiation` and `sendHandshakeBuffers` transmit `I1..I5`, `J1..Jc`, and the initiation packet individually instead of in one batch so Linux UDP GSO (`coalesceMessages`) on `veth`/NICs never coalesces masquerade/junk datagrams.
+- `go vet ./...` and `go test -race -count=1 ./...` -> **PASS** (`device` 14.322s), including:
+  - Cryptographic & safety suite (`device/awg_crypto_test.go`): plaintext/key zero-leakage across Plain/AWG1.0/AWG2.0/AWG3.1/WARP, AEAD tamper/nonce/tag + anti-replay rejection, buffer-reuse tail cleanliness, and 14-profile reliability matrix.
+  - Wire-effect verification (`device/awg_wire_test.go`): direct observation of `Jc`/`Jmin`/`Jmax`, `I1..I5`, HPK XOR masking + `S1..S4`/`H1..H4`, `ContentPaddingAddition` + `RandomTrailers`, custom timers (`rekey_after_time`, `rekey_timeout`, `reject_after_time`, `keepalive_timeout`, `max_handshake_attempts`), `persistent_keepalive_interval`, and `DisableCookies`.
+  - Fuzzing (`device/awg_fuzz_test.go`): `FuzzAWGParseCPS`, `FuzzAWGParseUintRange`, and `FuzzAWGReceiveAndDemux` (`-fuzztime=2s` each -> **PASS**).
 
 ### Gate 2 — `sing-box` Integration
-- `go test -v -race -count=1 -tags "$(cat release/DEFAULT_BUILD_TAGS_OTHERS),with_awg" ./option/... ./schema/... ./transport/amneziawg/...` -> **PASS** (`option` 1.055s, `transport/amneziawg` 1.038s)
-- `go test -race -count=1 -tags "with_gvisor,with_wireguard,with_awg" ./transport/amneziawg/... ./protocol/amneziawg/...` -> **PASS** (`transport/amneziawg` 1.043s, `protocol/amneziawg` 1.068s)
-- `go test -v -count=1 -tags "$(cat release/DEFAULT_BUILD_TAGS_OTHERS),with_awg" ./protocol/amneziawg/...` -> **PASS** (0.030s)
-- `!with_awg` negative check: `sing-box-no-awg check` exits 1 with `AmneziaWG is not included in this build, rebuild with -tags with_awg`
+- `go vet -tags "with_gvisor,with_awg" ./option/... ./transport/awg/... ./protocol/awg/... ./include/...` -> **PASS**
+- `go test -v -race -count=1 -tags "with_gvisor,with_awg" -ldflags "$(cat release/LDFLAGS)" ./option/... ./transport/awg/... ./protocol/awg/...` -> **PASS** (`option` 1.069s, `transport/awg` 1.044s, `protocol/awg` 1.063s)
+- Fuzzers (`-fuzztime=2s`): `FuzzValidateCPSSyntax` (`transport/awg`, 2.038s) & `FuzzAWGOptionJSON` (`option`, 2.365s) -> **PASS**
+- `!with_awg` negative check: non-AWG build (`check`) exits non-zero with `AWG (AmneziaWG) is not included in this build, rebuild with -tags with_awg` -> **PASS**
 - Minimal build (`-tags "with_gvisor,with_awg"`), `u-sing-box version`, and `u-sing-box schema` -> **PASS**
 
-### Gate 3A — Local `ip netns` E2E Matrix (MTU 1500, All 5 Groups Passed)
-1. **Group 1 (`awg31` + `tcpdump` proof, `awg20`, `awg10`, `disparate` `S1..S4`/wide `H1..H4`, `warp_reserved` + target domain resolution):** `TCP_OK` (262 KiB + 64 KiB via `echo.awg.test`), `UDP_OK` (32x900B), `PCAP_OK total_udp=444 min_len=4 max_len=1412 i1=True i5=True std_wg_plain=False` -> **PASS**
-2. **Group 2 (Original `"wireguard"` regression in same binary):** `TCP_OK` 262 KiB, `UDP_OK` 32x900B -> **PASS**
+### Gate 3A — Local `ip netns` E2E Matrix (MTU 1500, All 6 Groups Passed)
+1. **Group 1 (`awg31` + HPK/trailer `tcpdump` proof, `awg20`, `awg10`, `disparate` `S1..S4`/wide `H1..H4`, `warp_reserved` + target domain resolution):** `TCP_OK` (262144B + 65536B via `echo.awg.test`), `UDP_OK` (32x900B), `PCAP_OK total_udp=521 min_len=4 max_len=1412 i1=True i5=True std_wg_plain=False init_hpk=1 resp_hpk=1 cookie_hpk=0 transport_hpk=510 distinct_h4=495 trailer_observed=True` -> **PASS**
+2. **Group 2 (Original `"wireguard"` regression in same binary):** `TCP_OK` 262144B, `UDP_OK` 32x900B -> **PASS**
 3. **Group 3 (Multi-peer server `system=false` & `system=true` kernel `awg` TUN + roaming `10.200.1.2 -> 10.200.1.99` + rogue peer isolation + `route.rules`):** verified `awg*` interface creation, kernel TUN delivery (`10.201.0.1`), NAT roaming TCP/UDP, and cryptographic source-IP drop -> **PASS**
 4. **Group 4 (Nested AWG-in-AWG `detour` both `inner_first` and `outer_first` orderings with domain peer + VPS `awg-in -> route -> awg-out` cascade):** 5 MiB TCP (`5242880` bytes) + `200x1100B` UDP over MTU 1500 -> **PASS**
 5. **Group 5 (`-race` binary E2E + SIGINT/SIGTERM clean exit + link-flap/IP-change recovery):** zero `WARNING: DATA RACE`, clean shutdowns, full recovery after `veth-cli` down/up + IP change -> **PASS**
+6. **Group 6 (Clean WG throughput parity, `mtu: 1408`, 1x 4 MiB warm-up + 3x 32 MiB measured TCP):** built-in `wireguard` median `22.33 MiB/s` (`22.33 / 21.25 / 22.79`) vs clean `awg` (zero obfuscation) median `21.40 MiB/s` (`20.89 / 22.38 / 21.40`), `ratio=0.9584` (95.84%, threshold `>= 0.85`) -> **PASS**
 
-### Gate 3B — Black-Box Bidirectional Interop vs Official `amnezia-vpn/amneziawg-go` (`v3.1.20261116`, `08fe3d33bbb116be09a6183d02609311b8b0c9e8`)
-All 6 bidirectional scenarios across UAPI `/var/run/amneziawg/<iface>.sock` passed with zero protocol changes needed:
-1. `oracle_cli_sb_srv_plain`: `TCP_OK` 512 KiB, `UDP_OK` 32x900B -> **PASS**
-2. `sb_cli_oracle_srv_plain`: `TCP_OK` 512 KiB, `UDP_OK` 32x900B -> **PASS**
-3. `oracle_cli_sb_srv_awg20`: `TCP_OK` 512 KiB, `UDP_OK` 32x900B -> **PASS**
-4. `sb_cli_oracle_srv_awg20`: `TCP_OK` 512 KiB, `UDP_OK` 32x900B -> **PASS**
-5. `oracle_cli_sb_srv_awg31`: `TCP_OK` 512 KiB, `UDP_OK` 32x900B, `PCAP_OK total_udp=665 min_len=4 max_len=53280 i1=True i5=True std_wg_plain=False` -> **PASS**
-6. `sb_cli_oracle_srv_awg31`: `TCP_OK` 512 KiB, `UDP_OK` 32x900B, `PCAP_OK total_udp=598 min_len=4 max_len=64800 i1=True i5=True std_wg_plain=False` -> **PASS**
+### Gate 3B — Automated Interop vs Official `amnezia-vpn/amneziawg-go` (`v3.1.20261116`, `08fe3d33bbb116be09a6183d02609311b8b0c9e8`)
+All 4 unidirectional, reverse, and nested double-tunnel scenarios across UAPI `/var/run/amneziawg/<iface>.sock` passed over strict MTU 1500 `veth` links:
+1. **Scenario 1 (`u-sing-box` `awg` server ↔ `amneziawg-go` client):** AWG 3.1 (`TCP_OK` 262144B, `UDP_OK` 32x900B, `PCAP_OK total_udp=386 min_len=4 max_len=64260 i1=True i5=True std_wg_plain=False init_hpk=1 resp_hpk=1 cookie_hpk=0 transport_hpk=375 distinct_h4=370 trailer_observed=True`) and AWG 2.0 (`TCP_OK` 262144B, `UDP_OK` 32x900B) -> **PASS**
+2. **Scenario 2 (`amneziawg-go` server ↔ `u-sing-box` `awg` client):** AWG 3.1 (`TCP_OK` 262144B, `UDP_OK` 32x900B, `PCAP_OK total_udp=389 min_len=4 max_len=28560 i1=True i5=True std_wg_plain=False init_hpk=1 resp_hpk=1 cookie_hpk=0 transport_hpk=378 distinct_h4=371 trailer_observed=True`) and AWG 2.0 (`TCP_OK` 262144B, `UDP_OK` 32x900B) -> **PASS**
+3. **Scenario 3 (`u-sing-box` nested `awg` servers ↔ `amneziawg-go` nested client `awgoout`/`awgoin`, AWG 3.1):** `TCP_OK` 2097152B (2 MiB) + `UDP_OK` 50x1000B -> **PASS**
+4. **Scenario 4 (`amneziawg-go` nested servers `awgoout`/`awgoin` ↔ `u-sing-box` nested `detour` client, AWG 3.1):** `TCP_OK` 2097152B (2 MiB) + `UDP_OK` 50x1000B -> **PASS**

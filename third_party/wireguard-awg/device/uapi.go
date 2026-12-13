@@ -634,25 +634,19 @@ func (device *Device) handleDeviceLine(devCfg *ipcSetDevice, key, value string) 
 		devCfg.dirty = true
 
 	case "random_trailers":
-		switch value {
-		case "true":
-			devCfg.randomTrailers = true
-		case "false":
-			devCfg.randomTrailers = false
-		default:
-			return ipcErrorf(ipc.IpcErrorInvalid, "failed to parse random_trailers: invalid boolean %q", value)
+		val, err := strconv.ParseBool(value)
+		if err != nil {
+			return ipcErrorf(ipc.IpcErrorInvalid, "failed to parse random_trailers: %w", err)
 		}
+		devCfg.randomTrailers = val
 		devCfg.dirty = true
 
 	case "disable_cookies":
-		switch value {
-		case "true":
-			devCfg.disableCookies = true
-		case "false":
-			devCfg.disableCookies = false
-		default:
-			return ipcErrorf(ipc.IpcErrorInvalid, "failed to parse disable_cookies: invalid boolean %q", value)
+		val, err := strconv.ParseBool(value)
+		if err != nil {
+			return ipcErrorf(ipc.IpcErrorInvalid, "failed to parse disable_cookies: %w", err)
 		}
+		devCfg.disableCookies = val
 		devCfg.dirty = true
 
 	default:

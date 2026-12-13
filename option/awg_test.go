@@ -16,15 +16,15 @@ import (
 type stubAWGEndpointOptionsRegistry struct{}
 
 func (stubAWGEndpointOptionsRegistry) OptionTypes() []string {
-	return []string{C.TypeWireGuard, C.TypeAmneziaWG}
+	return []string{C.TypeWireGuard, C.TypeAWG}
 }
 
 func (stubAWGEndpointOptionsRegistry) CreateOptions(endpointType string) (any, bool) {
 	switch endpointType {
 	case C.TypeWireGuard:
 		return new(WireGuardEndpointOptions), true
-	case C.TypeAmneziaWG:
-		return new(AmneziaWGEndpointOptions), true
+	case C.TypeAWG:
+		return new(AWGEndpointOptions), true
 	default:
 		return nil, false
 	}
@@ -66,7 +66,7 @@ func TestAWGRangeJSONAndSchema(t *testing.T) {
 		require.Errorf(t, json.Unmarshal([]byte(bad), &r32), "expected error for uint32 range %s", bad)
 	}
 
-	schemaBytes, err := schema.Generate(context.Background(), reflect.TypeFor[AmneziaWGEndpointOptions]())
+	schemaBytes, err := schema.Generate(context.Background(), reflect.TypeFor[AWGEndpointOptions]())
 	require.NoError(t, err)
 	schemaStr := string(schemaBytes)
 	require.Contains(t, schemaStr, `"AWGUint16Range"`)
@@ -74,7 +74,7 @@ func TestAWGRangeJSONAndSchema(t *testing.T) {
 	require.Contains(t, schemaStr, `"header_protection_key"`)
 }
 
-func TestAmneziaWGOptionParsingProfiles(t *testing.T) {
+func TestAWGOptionParsingProfiles(t *testing.T) {
 	t.Parallel()
 
 	ctx := service.ContextWith[EndpointOptionsRegistry](context.Background(), stubAWGEndpointOptionsRegistry{})
@@ -82,7 +82,7 @@ func TestAmneziaWGOptionParsingProfiles(t *testing.T) {
 	raw := `{
 		"endpoints": [
 			{
-				"type": "amneziawg",
+				"type": "awg",
 				"tag": "awg-client-31",
 				"address": ["10.0.0.2/32", "fd00::2/128"],
 				"private_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
@@ -123,7 +123,7 @@ func TestAmneziaWGOptionParsingProfiles(t *testing.T) {
 				]
 			},
 			{
-				"type": "amneziawg",
+				"type": "awg",
 				"tag": "awg-server",
 				"listen_port": 51821,
 				"address": ["10.10.0.1/24"],
@@ -146,7 +146,7 @@ func TestAmneziaWGOptionParsingProfiles(t *testing.T) {
 				]
 			},
 			{
-				"type": "amneziawg",
+				"type": "awg",
 				"tag": "awg-warp",
 				"address": ["172.16.0.2/32"],
 				"private_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
@@ -171,7 +171,7 @@ func TestAmneziaWGOptionParsingProfiles(t *testing.T) {
 	require.NoError(t, json.UnmarshalContext(ctx, []byte(raw), &opts))
 	require.Len(t, opts.Endpoints, 3)
 
-	c31 := opts.Endpoints[0].Options.(*AmneziaWGEndpointOptions)
+	c31 := opts.Endpoints[0].Options.(*AWGEndpointOptions)
 	require.Equal(t, "awg-outer", c31.Detour)
 	require.Equal(t, "10000-20000", c31.H1.String())
 	require.Equal(t, "16-64", c31.ContentPaddingAddition.String())
@@ -179,12 +179,12 @@ func TestAmneziaWGOptionParsingProfiles(t *testing.T) {
 	require.True(t, c31.RandomTrailers)
 	require.True(t, c31.DisableCookies)
 
-	srv := opts.Endpoints[1].Options.(*AmneziaWGEndpointOptions)
+	srv := opts.Endpoints[1].Options.(*AWGEndpointOptions)
 	require.Len(t, srv.Peers, 2)
 	require.Equal(t, "", srv.Peers[0].Address)
 	require.Equal(t, uint16(0), srv.Peers[0].Port)
 
-	warp := opts.Endpoints[2].Options.(*AmneziaWGEndpointOptions)
+	warp := opts.Endpoints[2].Options.(*AWGEndpointOptions)
 	require.Equal(t, []uint8{1, 2, 3}, warp.Peers[0].Reserved)
 
 	reserialized, err := json.MarshalContext(ctx, opts)
@@ -194,7 +194,7 @@ func TestAmneziaWGOptionParsingProfiles(t *testing.T) {
 	require.Equal(t, opts.Endpoints, opts2.Endpoints)
 }
 
-func TestAmneziaWGRangePointerZeroVsOmitted(t *testing.T) {
+func TestAWGRangePointerZeroVsOmitted(t *testing.T) {
 	t.Parallel()
 
 	ctx := service.ContextWith[EndpointOptionsRegistry](context.Background(), stubAWGEndpointOptionsRegistry{})
@@ -202,7 +202,7 @@ func TestAmneziaWGRangePointerZeroVsOmitted(t *testing.T) {
 	raw := `{
 		"endpoints": [
 			{
-				"type": "amneziawg",
+				"type": "awg",
 				"tag": "awg-zero-vs-omitted",
 				"address": ["10.0.0.2/32"],
 				"private_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
@@ -225,7 +225,7 @@ func TestAmneziaWGRangePointerZeroVsOmitted(t *testing.T) {
 	require.NoError(t, json.UnmarshalContext(ctx, []byte(raw), &opts))
 	require.Len(t, opts.Endpoints, 1)
 
-	awg := opts.Endpoints[0].Options.(*AmneziaWGEndpointOptions)
+	awg := opts.Endpoints[0].Options.(*AWGEndpointOptions)
 	// Nil pointer fields are omitted; explicitly configured 0 / "(off)" remain non-nil and serialize as 0.
 	require.Nil(t, awg.RekeyTimeout)
 	require.Nil(t, awg.ContentPaddingAddition)
@@ -251,5 +251,37 @@ func TestAmneziaWGRangePointerZeroVsOmitted(t *testing.T) {
 	var opts2 Options
 	require.NoError(t, json.UnmarshalContext(ctx, encodedBytes, &opts2))
 	require.Equal(t, opts.Endpoints, opts2.Endpoints)
+}
+
+func FuzzAWGOptionJSON(f *testing.F) {
+	seeds := [][]byte{
+		[]byte(`{"type":"awg","tag":"x","private_key":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=","h1":"100-200","content_padding_addition":"16-32"}`),
+		[]byte(`{"rekey_after_time":"(off)","peers":[{"public_key":"BBBB","persistent_keepalive_interval":25}]}`),
+		[]byte(`{"h1":"200-100"}`),
+		[]byte(`{}`),
+		[]byte(`null`),
+	}
+	for _, s := range seeds {
+		f.Add(s)
+	}
+	ctx := service.ContextWith[EndpointOptionsRegistry](context.Background(), stubAWGEndpointOptionsRegistry{})
+	f.Fuzz(func(t *testing.T, raw []byte) {
+		var r16 AWGUint16Range
+		if err := json.Unmarshal(raw, &r16); err == nil {
+			min16, max16 := r16.Bounds()
+			if min16 > max16 {
+				t.Fatalf("invalid uint16 range invariant: %d > %d", min16, max16)
+			}
+		}
+		var r32 AWGUint32Range
+		if err := json.Unmarshal(raw, &r32); err == nil {
+			min32, max32 := r32.Bounds()
+			if min32 > max32 {
+				t.Fatalf("invalid uint32 range invariant: %d > %d", min32, max32)
+			}
+		}
+		var opts AWGEndpointOptions
+		_ = json.UnmarshalContext(ctx, raw, &opts)
+	})
 }
 

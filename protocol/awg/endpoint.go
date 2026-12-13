@@ -1,4 +1,4 @@
-package amneziawg
+package awg
 
 import (
 	"context"
@@ -15,7 +15,7 @@ import (
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
-	"github.com/sagernet/sing-box/transport/amneziawg"
+	"github.com/sagernet/sing-box/transport/awg"
 	"github.com/sagernet/sing-tun"
 	"github.com/sagernet/sing/common"
 	"github.com/sagernet/sing/common/bufio"
@@ -34,7 +34,7 @@ var (
 )
 
 func RegisterEndpoint(registry *endpoint.Registry) {
-	endpoint.Register[option.AmneziaWGEndpointOptions](registry, C.TypeAmneziaWG, NewEndpoint)
+	endpoint.Register[option.AWGEndpointOptions](registry, C.TypeAWG, NewEndpoint)
 }
 
 type Endpoint struct {
@@ -44,14 +44,14 @@ type Endpoint struct {
 	dnsRouter      adapter.DNSRouter
 	logger         logger.ContextLogger
 	localAddresses []netip.Prefix
-	endpoint       *amneziawg.Endpoint
+	endpoint       *awg.Endpoint
 	bindAccess     sync.Mutex
 	started        atomic.Bool
 }
 
-func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.AmneziaWGEndpointOptions) (adapter.Endpoint, error) {
+func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.AWGEndpointOptions) (adapter.Endpoint, error) {
 	ep := &Endpoint{
-		Adapter:        endpoint.NewAdapterWithDialerOptions(C.TypeAmneziaWG, tag, []string{N.NetworkTCP, N.NetworkUDP, N.NetworkICMP}, options.DialerOptions),
+		Adapter:        endpoint.NewAdapterWithDialerOptions(C.TypeAWG, tag, []string{N.NetworkTCP, N.NetworkUDP, N.NetworkICMP}, options.DialerOptions),
 		ctx:            ctx,
 		router:         router,
 		dnsRouter:      service.FromContext[adapter.DNSRouter](ctx),
@@ -64,7 +64,7 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 	outboundDialer, err := dialer.NewWithOptions(dialer.Options{
 		Context: ctx,
 		Options: options.DialerOptions,
-		RemoteIsDomain: common.Any(options.Peers, func(it option.AmneziaWGPeer) bool {
+		RemoteIsDomain: common.Any(options.Peers, func(it option.AWGPeer) bool {
 			return it.Address != "" && !M.ParseAddr(it.Address).IsValid()
 		}),
 		ResolverOnDetour: true,
@@ -79,7 +79,7 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 		udpTimeout = C.UDPTimeout
 	}
 	networkManager := service.FromContext[adapter.NetworkManager](ctx)
-	awgEndpoint, err := amneziawg.NewEndpoint(amneziawg.EndpointOptions{
+	awgEndpoint, err := awg.NewEndpoint(awg.EndpointOptions{
 		Context:         ctx,
 		Logger:          logger,
 		System:          options.System,
@@ -116,8 +116,8 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 		ResolvePeer: func(domain string) ([]netip.Addr, error) {
 			return ep.dnsRouter.Lookup(ctx, domain, outboundDialer.(dialer.ResolveDialer).QueryOptions())
 		},
-		Peers: common.Map(options.Peers, func(it option.AmneziaWGPeer) amneziawg.PeerOptions {
-			return amneziawg.PeerOptions{
+		Peers: common.Map(options.Peers, func(it option.AWGPeer) awg.PeerOptions {
+			return awg.PeerOptions{
 				Endpoint:                    M.ParseSocksaddrHostPort(it.Address, it.Port),
 				PublicKey:                   it.PublicKey,
 				PreSharedKey:                it.PreSharedKey,
@@ -261,7 +261,7 @@ func (w *Endpoint) NewDNSPacket(payload []byte, source M.Socksaddr, destination 
 
 func (w *Endpoint) WritePackets(packets [][]byte) error {
 	if !w.started.Load() {
-		return E.New("AmneziaWG is not ready yet")
+		return E.New("AWG is not ready yet")
 	}
 	return w.endpoint.WritePackets(packets)
 }
@@ -318,7 +318,7 @@ func (w *Endpoint) DialContext(ctx context.Context, network string, destination 
 		w.logger.InfoContext(ctx, "outbound packet connection to ", destination)
 	}
 	if !w.started.Load() {
-		return nil, E.New("AmneziaWG is not ready yet")
+		return nil, E.New("AWG is not ready yet")
 	}
 	if destination.IsDomain() {
 		destinationAddresses, err := w.dnsRouter.Lookup(ctx, destination.Fqdn, adapter.DNSQueryOptions{})
@@ -335,7 +335,7 @@ func (w *Endpoint) DialContext(ctx context.Context, network string, destination 
 func (w *Endpoint) ListenPacketWithDestination(ctx context.Context, destination M.Socksaddr) (net.PacketConn, netip.Addr, error) {
 	w.logger.InfoContext(ctx, "outbound packet connection to ", destination)
 	if !w.started.Load() {
-		return nil, netip.Addr{}, E.New("AmneziaWG is not ready yet")
+		return nil, netip.Addr{}, E.New("AWG is not ready yet")
 	}
 	if destination.IsDomain() {
 		destinationAddresses, err := w.dnsRouter.Lookup(ctx, destination.Fqdn, adapter.DNSQueryOptions{})

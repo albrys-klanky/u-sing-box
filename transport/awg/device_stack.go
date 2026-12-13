@@ -1,6 +1,6 @@
 //go:build with_gvisor
 
-package amneziawg
+package awg
 
 import (
 	"context"

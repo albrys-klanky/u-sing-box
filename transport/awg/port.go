@@ -1,4 +1,4 @@
-package amneziawg
+package awg
 
 import (
 	"net/netip"
@@ -21,7 +21,7 @@ func (e *Endpoint) PortMTU() uint32 {
 func (e *Endpoint) WritePackets(packets [][]byte) error {
 	wgDevice := e.device
 	if wgDevice == nil {
-		return E.New("AmneziaWG device is not ready")
+		return E.New("AWG device is not ready")
 	}
 	packetRefs := make([]*device.InputPacketRef, 0, len(packets))
 	refs := make([]device.InputPacketRef, len(packets))

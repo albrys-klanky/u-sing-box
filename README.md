@@ -1,6 +1,6 @@
 # u-sing-box
 
-A derivative fork of [SagerNet/sing-box](https://github.com/SagerNet/sing-box) (`v1.14.9`) with native, isolated **AmneziaWG 1.0 / 2.0 / 3.1** (`"amneziawg"`) endpoint support (`-tags with_awg`).
+A derivative fork of [SagerNet/sing-box](https://github.com/SagerNet/sing-box) (`v1.14.9`) with native, isolated **AmneziaWG 1.0 / 2.0 / 3.1** (`"awg"`) endpoint support (`-tags with_awg`).
 
 ## Notice
 

@@ -97,7 +97,7 @@ def recv_exact(sock: socket.socket, n: int) -> bytes:
     return bytes(buf)
 
 
-def cmd_tcp_check(args):
+def _run_tcp_echo(args) -> tuple[int, float, str]:
     timeout = args.timeout
     target_host = args.dst_host or args.dst_ip
     if not target_host:
@@ -133,6 +133,7 @@ def cmd_tcp_check(args):
         except Exception as e:
             recv_err.append(e)
 
+    t0 = time.monotonic()
     rt = threading.Thread(target=reader, daemon=True)
     rt.start()
 
@@ -144,6 +145,7 @@ def cmd_tcp_check(args):
         off = end
 
     rt.join(timeout=timeout)
+    elapsed = time.monotonic() - t0
     try:
         sock.close()
     except OSError:
@@ -155,7 +157,19 @@ def cmd_tcp_check(args):
     got_hash = recv_hasher.hexdigest()
     if got_hash != sent_hash:
         raise AssertionError(f"TCP SHA-256 mismatch: sent={sent_hash} got={got_hash}")
-    print(f"TCP_OK bytes={len(payload)} sha256={sent_hash[:16]}")
+    return len(payload), elapsed, sent_hash
+
+
+def cmd_tcp_check(args):
+    nbytes, _, sent_hash = _run_tcp_echo(args)
+    print(f"TCP_OK bytes={nbytes} sha256={sent_hash[:16]}")
+
+
+def cmd_bench_tcp(args):
+    nbytes, elapsed, _ = _run_tcp_echo(args)
+    elapsed = max(elapsed, 1e-6)
+    mib_s = (nbytes / (1024.0 * 1024.0)) / elapsed
+    print(f"BENCH_OK bytes={nbytes} sec={elapsed:.4f} mib_s={mib_s:.2f}")
 
 
 def cmd_udp_check(args):
@@ -231,6 +245,70 @@ def cmd_udp_check(args):
     print(f"UDP_OK count={received} size={args.size}")
 
 
+def _parse_h_range(spec: str) -> tuple[int, int] | None:
+    if not spec:
+        return None
+    if "-" in spec:
+        a, b = spec.split("-", 1)
+        lo, hi = int(a), int(b)
+    else:
+        lo = hi = int(spec)
+    if lo > hi:
+        raise ValueError(f"invalid header range {spec!r}")
+    return lo, hi
+
+
+def _rotl32(v: int, c: int) -> int:
+    return ((v << c) & 0xFFFFFFFF) | (v >> (32 - c))
+
+
+def _quarter_round(x: list[int], a: int, b: int, c: int, d: int) -> None:
+    x[a] = (x[a] + x[b]) & 0xFFFFFFFF
+    x[d] = _rotl32(x[d] ^ x[a], 16)
+    x[c] = (x[c] + x[d]) & 0xFFFFFFFF
+    x[b] = _rotl32(x[b] ^ x[c], 12)
+    x[a] = (x[a] + x[b]) & 0xFFFFFFFF
+    x[d] = _rotl32(x[d] ^ x[a], 8)
+    x[c] = (x[c] + x[d]) & 0xFFFFFFFF
+    x[b] = _rotl32(x[b] ^ x[c], 7)
+
+
+def _chacha20_block(key: bytes, counter: int, nonce: bytes) -> bytes:
+    if len(key) != 32 or len(nonce) != 12:
+        raise ValueError("ChaCha20 expects 32-byte key and 12-byte nonce")
+    state = [
+        0x61707865,
+        0x3320646E,
+        0x79622D32,
+        0x6B206574,
+        *struct.unpack("<8I", key),
+        counter & 0xFFFFFFFF,
+        *struct.unpack("<3I", nonce),
+    ]
+    working = list(state)
+    for _ in range(10):
+        _quarter_round(working, 0, 4, 8, 12)
+        _quarter_round(working, 1, 5, 9, 13)
+        _quarter_round(working, 2, 6, 10, 14)
+        _quarter_round(working, 3, 7, 11, 15)
+        _quarter_round(working, 0, 5, 10, 15)
+        _quarter_round(working, 1, 6, 11, 12)
+        _quarter_round(working, 2, 7, 8, 13)
+        _quarter_round(working, 3, 4, 9, 14)
+    out = [(working[i] + state[i]) & 0xFFFFFFFF for i in range(16)]
+    return struct.pack("<16I", *out)
+
+
+def _read_wire_type(payload: bytes, pad: int, hpk_bytes: bytes | None) -> tuple[int, int]:
+    raw_u32 = struct.unpack("<I", payload[pad : pad + 4])[0]
+    if not hpk_bytes:
+        return raw_u32, raw_u32
+    # golang.org/x/crypto/chacha20.NewUnauthenticatedCipher starts at block counter 0.
+    ks = _chacha20_block(hpk_bytes, 0, payload[:12])
+    unmasked_u32 = struct.unpack("<I", bytes(payload[pad + i] ^ ks[i] for i in range(4)))[0]
+    return raw_u32, unmasked_u32
+
+
 def cmd_verify_pcap(args):
     with open(args.pcap, "rb") as f:
         data = f.read()
@@ -276,6 +354,18 @@ def cmd_verify_pcap(args):
     if not udp_payloads:
         raise AssertionError("no UDP packets captured in pcap")
 
+    hpk_bytes: bytes | None = None
+    if args.hpk:
+        hpk_bytes = base64.b64decode(args.hpk)
+        if len(hpk_bytes) != 32:
+            raise ValueError(f"--hpk must decode to 32 bytes, got {len(hpk_bytes)}")
+
+    h1_r = _parse_h_range(args.h1)
+    h2_r = _parse_h_range(args.h2)
+    h3_r = _parse_h_range(args.h3)
+    h4_r = _parse_h_range(args.h4)
+    min_pad_for_hpk = 12 if hpk_bytes else 0
+
     i1_prefix = bytes.fromhex(args.i1_hex) if args.i1_hex else b""
     i5_exact = bytes.fromhex(args.i5_hex) if args.i5_hex else b""
 
@@ -284,11 +374,22 @@ def cmd_verify_pcap(args):
     junk_before_handshake = 0
     handshake_seen = False
 
+    init_hdr_count = 0
+    resp_hdr_count = 0
+    cookie_hdr_count = 0
+    transport_hdr_count = 0
+    distinct_h4: set[int] = set()
+    trailer_observed = False
+
     for _, dport, payload in udp_payloads:
+        is_cps_tag = False
         if i1_prefix and payload.startswith(i1_prefix):
             found_i1 = True
+            is_cps_tag = True
         if i5_exact and payload == i5_exact:
             found_i5 = True
+            is_cps_tag = True
+
         # Ensure zero un-obfuscated standard WireGuard wire packets appear.
         if len(payload) == 148 and len(payload) >= 4 and struct.unpack("<I", payload[:4])[0] == 1:
             raise AssertionError("observed standard un-obfuscated WG Initiation (148B type=1)")
@@ -303,12 +404,47 @@ def cmd_verify_pcap(args):
             if args.min_init_len and len(payload) >= args.min_init_len:
                 handshake_seen = True
 
+        if not is_cps_tag:
+            matched_kind = None
+            if args.s1 >= min_pad_for_hpk and h1_r and len(payload) >= args.s1 + 148:
+                raw_u, dec_u = _read_wire_type(payload, args.s1, hpk_bytes)
+                if h1_r[0] <= dec_u <= h1_r[1]:
+                    if hpk_bytes and (raw_u == dec_u or raw_u in (1, 2, 3, 4)):
+                        raise AssertionError(f"Init header was not HPK-masked: raw={raw_u} dec={dec_u}")
+                    init_hdr_count += 1
+                    if len(payload) > args.s1 + 148:
+                        trailer_observed = True
+                    matched_kind = "init"
+            if matched_kind is None and args.s2 >= min_pad_for_hpk and h2_r and len(payload) >= args.s2 + 92:
+                raw_u, dec_u = _read_wire_type(payload, args.s2, hpk_bytes)
+                if h2_r[0] <= dec_u <= h2_r[1]:
+                    if hpk_bytes and (raw_u == dec_u or raw_u in (1, 2, 3, 4)):
+                        raise AssertionError(f"Response header was not HPK-masked: raw={raw_u} dec={dec_u}")
+                    resp_hdr_count += 1
+                    if len(payload) > args.s2 + 92:
+                        trailer_observed = True
+                    matched_kind = "resp"
+            if matched_kind is None and args.s3 >= min_pad_for_hpk and h3_r and len(payload) >= args.s3 + 64:
+                raw_u, dec_u = _read_wire_type(payload, args.s3, hpk_bytes)
+                if h3_r[0] <= dec_u <= h3_r[1]:
+                    if hpk_bytes and (raw_u == dec_u or raw_u in (1, 2, 3, 4)):
+                        raise AssertionError(f"Cookie header was not HPK-masked: raw={raw_u} dec={dec_u}")
+                    cookie_hdr_count += 1
+                    matched_kind = "cookie"
+            if matched_kind is None and args.s4 >= min_pad_for_hpk and h4_r and len(payload) >= args.s4 + 32:
+                raw_u, dec_u = _read_wire_type(payload, args.s4, hpk_bytes)
+                if h4_r[0] <= dec_u <= h4_r[1]:
+                    if hpk_bytes and (raw_u == dec_u or raw_u in (1, 2, 3, 4)):
+                        raise AssertionError(f"Transport header was not HPK-masked: raw={raw_u} dec={dec_u}")
+                    transport_hdr_count += 1
+                    distinct_h4.add(dec_u)
+                    matched_kind = "transport"
+
     if i1_prefix and not found_i1:
         raise AssertionError(f"I1 prefix {args.i1_hex} not observed in captured UDP payloads")
     if i5_exact and not found_i5:
         raise AssertionError(f"I5 exact payload {args.i5_hex} not observed in captured UDP payloads")
     if args.jc > 0 and junk_before_handshake < args.jc:
-        # Note: handshake packet might also fall in [jmin, jmax] check above or I2..I4 packets might precede; count junk-length packets >= jc overall.
         total_junk_len = sum(
             1 for _, dp, p in udp_payloads
             if dp == args.port and args.jmin <= len(p) <= args.jmax
@@ -318,9 +454,23 @@ def cmd_verify_pcap(args):
         if total_junk_len < args.jc:
             raise AssertionError(f"expected >= {args.jc} junk packets in [{args.jmin},{args.jmax}], found {total_junk_len}")
 
+    if h1_r and args.s1 >= min_pad_for_hpk and init_hdr_count < 1:
+        raise AssertionError(f"expected >= 1 Initiation matching H1={h1_r} at S1={args.s1}, found {init_hdr_count}")
+    if h2_r and args.s2 >= min_pad_for_hpk and resp_hdr_count < 1:
+        raise AssertionError(f"expected >= 1 Response matching H2={h2_r} at S2={args.s2}, found {resp_hdr_count}")
+    if h4_r and args.s4 >= min_pad_for_hpk:
+        if transport_hdr_count < 1:
+            raise AssertionError(f"expected >= 1 Transport matching H4={h4_r} at S4={args.s4}, found {transport_hdr_count}")
+        if h4_r[1] > h4_r[0] and transport_hdr_count >= 8 and len(distinct_h4) < 2:
+            raise AssertionError(f"expected randomized H4 values across {transport_hdr_count} transport packets, got {distinct_h4}")
+    if args.expect_trailers and not trailer_observed:
+        raise AssertionError("expected random_trailers to lengthen at least one Initiation or Response packet beyond S+base")
+
     print(
         f"PCAP_OK total_udp={len(udp_payloads)} min_len={min(len(p[2]) for p in udp_payloads)} "
-        f"max_len={max(len(p[2]) for p in udp_payloads)} i1={found_i1} i5={found_i5} std_wg_plain=False"
+        f"max_len={max(len(p[2]) for p in udp_payloads)} i1={found_i1} i5={found_i5} std_wg_plain=False "
+        f"init_hpk={init_hdr_count} resp_hpk={resp_hdr_count} cookie_hpk={cookie_hdr_count} "
+        f"transport_hpk={transport_hdr_count} distinct_h4={len(distinct_h4)} trailer_observed={trailer_observed}"
     )
 
 
@@ -343,6 +493,16 @@ def main():
     s_tcp.add_argument("--chunk", type=int, default=16384)
     s_tcp.add_argument("--timeout", type=float, default=15.0)
 
+    s_bt = sub.add_parser("bench-tcp")
+    s_bt.add_argument("--socks", default="")
+    s_bt.add_argument("--src-ip", default="")
+    s_bt.add_argument("--dst-ip", default="")
+    s_bt.add_argument("--dst-host", default="")
+    s_bt.add_argument("--dst-port", type=int, required=True)
+    s_bt.add_argument("--bytes", type=int, default=33554432)
+    s_bt.add_argument("--chunk", type=int, default=65536)
+    s_bt.add_argument("--timeout", type=float, default=60.0)
+
     s_udp = sub.add_parser("udp-check")
     s_udp.add_argument("--socks", default="")
     s_udp.add_argument("--src-ip", default="")
@@ -362,6 +522,16 @@ def main():
     s_pc.add_argument("--jmin", type=int, default=0)
     s_pc.add_argument("--jmax", type=int, default=0)
     s_pc.add_argument("--min-init-len", type=int, default=164)
+    s_pc.add_argument("--hpk", default="")
+    s_pc.add_argument("--s1", type=int, default=-1)
+    s_pc.add_argument("--s2", type=int, default=-1)
+    s_pc.add_argument("--s3", type=int, default=-1)
+    s_pc.add_argument("--s4", type=int, default=-1)
+    s_pc.add_argument("--h1", default="")
+    s_pc.add_argument("--h2", default="")
+    s_pc.add_argument("--h3", default="")
+    s_pc.add_argument("--h4", default="")
+    s_pc.add_argument("--expect-trailers", action="store_true")
 
     sub.add_parser("gen-hpk")
 
@@ -370,6 +540,8 @@ def main():
         run_echo_server(args.bind, args.tcp_port, args.udp_port)
     elif args.cmd == "tcp-check":
         cmd_tcp_check(args)
+    elif args.cmd == "bench-tcp":
+        cmd_bench_tcp(args)
     elif args.cmd == "udp-check":
         cmd_udp_check(args)
     elif args.cmd == "verify-pcap":
