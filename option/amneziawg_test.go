@@ -193,3 +193,63 @@ func TestAmneziaWGOptionParsingProfiles(t *testing.T) {
 	require.NoError(t, json.UnmarshalContext(ctx, reserialized, &opts2))
 	require.Equal(t, opts.Endpoints, opts2.Endpoints)
 }
+
+func TestAmneziaWGRangePointerZeroVsOmitted(t *testing.T) {
+	t.Parallel()
+
+	ctx := service.ContextWith[EndpointOptionsRegistry](context.Background(), stubAWGEndpointOptionsRegistry{})
+
+	raw := `{
+		"endpoints": [
+			{
+				"type": "amneziawg",
+				"tag": "awg-zero-vs-omitted",
+				"address": ["10.0.0.2/32"],
+				"private_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+				"rekey_after_time": 0,
+				"keepalive_timeout": "(off)",
+				"peers": [
+					{
+						"public_key": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=",
+						"persistent_keepalive_interval": 0
+					},
+					{
+						"public_key": "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC="
+					}
+				]
+			}
+		]
+	}`
+
+	var opts Options
+	require.NoError(t, json.UnmarshalContext(ctx, []byte(raw), &opts))
+	require.Len(t, opts.Endpoints, 1)
+
+	awg := opts.Endpoints[0].Options.(*AmneziaWGEndpointOptions)
+	// Nil pointer fields are omitted; explicitly configured 0 / "(off)" remain non-nil and serialize as 0.
+	require.Nil(t, awg.RekeyTimeout)
+	require.Nil(t, awg.ContentPaddingAddition)
+	require.NotNil(t, awg.RekeyAfterTime)
+	require.True(t, awg.RekeyAfterTime.IsZero())
+	require.Equal(t, "0", awg.RekeyAfterTime.String())
+	require.NotNil(t, awg.KeepaliveTimeout)
+	require.True(t, awg.KeepaliveTimeout.IsZero())
+	require.Equal(t, "0", awg.KeepaliveTimeout.String())
+	require.NotNil(t, awg.Peers[0].PersistentKeepaliveInterval)
+	require.True(t, awg.Peers[0].PersistentKeepaliveInterval.IsZero())
+	require.Nil(t, awg.Peers[1].PersistentKeepaliveInterval)
+
+	encodedBytes, err := json.MarshalContext(ctx, opts)
+	require.NoError(t, err)
+	encoded := string(encodedBytes)
+	require.Contains(t, encoded, `"rekey_after_time":0`)
+	require.Contains(t, encoded, `"keepalive_timeout":0`)
+	require.Contains(t, encoded, `"persistent_keepalive_interval":0`)
+	require.NotContains(t, encoded, `"rekey_timeout"`)
+	require.NotContains(t, encoded, `"content_padding_addition"`)
+
+	var opts2 Options
+	require.NoError(t, json.UnmarshalContext(ctx, encodedBytes, &opts2))
+	require.Equal(t, opts.Endpoints, opts2.Endpoints)
+}
+

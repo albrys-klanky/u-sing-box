@@ -5,7 +5,7 @@
 | Component | Repository / Module | Version / Tag | Exact Commit SHA |
 |---|---|---|---|
 | Base application | `SagerNet/sing-box` | `v1.14.9` | `45705f2fd5aaece9b64ee55802b5ec04e658c6a0` |
-| WireGuard baseline engine (used by clean-room Stage 1 & untouched `"wireguard"`) | `SagerNet/wireguard-go` | `v0.0.8-0.20261125120826-afd160a056dc` | `afd160a056dc45a17d04fad4c4647fa7144f00c5` |
+| WireGuard baseline engine (forked by `./third_party/wireguard-awg` & used directly by untouched `"wireguard"`) | `SagerNet/wireguard-go` | `v0.0.8-0.20261125120826-afd160a056dc` | `afd160a056dc45a17d04fad4c4647fa7144f00c5` |
 | External black-box interop oracle (Stage 3B only, removed after testing) | `amnezia-vpn/amneziawg-go` | `v3.1.20261116` | `08fe3d33bbb116be09a6183d02609311b8b0c9e8` |
 | Local hybrid AWG 3.1 engine | `./third_party/wireguard-awg` (`github.com/local/wireguard-awg`) | Local fork module in this repo | Committed on `feat/amneziawg-3.1` |
 
@@ -29,8 +29,8 @@
 - `include/amneziawg.go` (`//go:build with_awg`), `include/amneziawg_stub.go` (`//go:build !with_awg`)
 - `transport/amneziawg/`: `endpoint.go`, `endpoint_options.go`, `endpoint_test.go`, `client_bind.go`, `device.go`, `device_stack.go`, `device_stack_gonet.go`, `device_stack_stub.go`, `device_system.go`, `device_system_stack.go`, `port.go`
 - `protocol/amneziawg/`: `endpoint.go`, `endpoint_test.go`
-- `third_party/wireguard-awg/` — isolated `github.com/local/wireguard-awg` engine derived from `SagerNet/wireguard-go` (`conn/`, `device/`, `ipc/`, `ratelimiter/`, `replay/`, `rwcancel/`, `tai64n/`, `tun/`, `go.mod`, `go.sum`) with clean-room AWG 1.0/2.0/3.1 + conditional `device/`-isolated WARP `reserved` support
-- Docs & scripts: `DESIGN.md`, `PROGRESS.md`, `REPORT.md`, `scripts/build-awg-linux-amd64.sh`, `scripts/e2e-awg-netns.sh`, `scripts/e2e_awg_helper.py`
+- `third_party/wireguard-awg/` — isolated `github.com/local/wireguard-awg` fork of `SagerNet/wireguard-go` (`conn/`, `device/`, `ipc/`, `ratelimiter/`, `replay/`, `rwcancel/`, `tai64n/`, `tun/`, `go.mod`, `go.sum`) extended with independent AWG 1.0/2.0/3.1 protocol implementation + conditional `device/`-isolated WARP `reserved` support
+- Docs & scripts: `DESIGN.md`, `REPORT.md`, `scripts/build-awg-linux-amd64.sh`, `scripts/e2e-awg-netns.sh`, `scripts/e2e_awg_helper.py`
 
 ### Isolation Proof
 - `git diff v1.14.9 -- transport/wireguard protocol/wireguard` -> **empty (0 bytes)**
@@ -285,11 +285,11 @@ AmneziaWG 1.0 / 1.5 / 2.0 / 3.0 / 3.1 top-level fields (only explicitly configur
 - **Reproducible build script:** `./scripts/build-awg-linux-amd64.sh` (`CGO_ENABLED=0 GOOS=linux GOARCH=amd64`, `-tags "$(cat release/DEFAULT_BUILD_TAGS_OTHERS),with_awg"`, `-ldflags "-X 'github.com/sagernet/sing-box/constant.Version=1.14.9-awg3.1-fork' $(cat release/LDFLAGS)"`)
 - **Reproducible E2E matrix script:** `sudo ./scripts/e2e-awg-netns.sh`
 
-### Gate 1 — Hybrid Clean-Room Engine (`third_party/wireguard-awg`)
+### Gate 1 — Hybrid Engine (`third_party/wireguard-awg`)
 - `go test -v -race -count=10 ./device` -> **PASS** (`10/10` iterations)
 - `go -C third_party/wireguard-awg test -race -count=1 ./...` -> **PASS** (`device` 2.790s after final GSO handshake fix)
 - `go vet ./...`, `GOOS=windows go build ./conn/... ./device/... ./tun/...`, `GOOS=darwin go build ./conn/... ./device/... ./tun/...` -> **PASS**
-- Clean-room catches resolved in Gate 1 / Gate 3A:
+- Engine catches resolved in Gate 1 / Gate 3A:
   1. Blocked `RoutineReadFromTUN` reads starting at `s4=0` before `IpcSet` now realign packets in place when `s4` changes dynamically.
   2. `SendHandshakeInitiation` and `sendHandshakeBuffers` transmit `I1..I5`, `J1..Jc`, and the initiation packet individually instead of in one batch so Linux UDP GSO (`coalesceMessages`) on `veth`/NICs never coalesces masquerade/junk datagrams.
 
@@ -300,7 +300,7 @@ AmneziaWG 1.0 / 1.5 / 2.0 / 3.0 / 3.1 top-level fields (only explicitly configur
 - `!with_awg` negative check: `sing-box-no-awg check` exits 1 with `AmneziaWG is not included in this build, rebuild with -tags with_awg`
 - Minimal build (`-tags "with_gvisor,with_awg"`), `sing-box-awg version`, and `sing-box-awg schema` -> **PASS**
 
-### Gate 3A — Clean-Room `ip netns` E2E Matrix (MTU 1500, All 5 Groups Passed)
+### Gate 3A — Local `ip netns` E2E Matrix (MTU 1500, All 5 Groups Passed)
 1. **Group 1 (`awg31` + `tcpdump` proof, `awg20`, `awg10`, `disparate` `S1..S4`/wide `H1..H4`, `warp_reserved` + target domain resolution):** `TCP_OK` (262 KiB + 64 KiB via `echo.awg.test`), `UDP_OK` (32x900B), `PCAP_OK total_udp=444 min_len=4 max_len=1412 i1=True i5=True std_wg_plain=False` -> **PASS**
 2. **Group 2 (Original `"wireguard"` regression in same binary):** `TCP_OK` 262 KiB, `UDP_OK` 32x900B -> **PASS**
 3. **Group 3 (Multi-peer server `system=false` & `system=true` kernel `awg` TUN + roaming `10.200.1.2 -> 10.200.1.99` + rogue peer isolation + `route.rules`):** verified `awg*` interface creation, kernel TUN delivery (`10.201.0.1`), NAT roaming TCP/UDP, and cryptographic source-IP drop -> **PASS**

@@ -151,3 +151,26 @@ func TestValidationRejectsInvalidAWGAndReservedCombinations(t *testing.T) {
 		})
 	}
 }
+
+func FuzzValidateCPSSyntax(f *testing.F) {
+	seeds := []string{
+		"",
+		"<b 0xdeadbeef>",
+		"<b 0xDEADBEEF><c><t><r 16><rc 8><rd 4>",
+		"abc<r 4>",
+		"<r 1001>",
+		"<b 0xabc>",
+		"<>",
+		"<r 16>\nprivate_key=00",
+		"<b 0x00>\r\njc=99",
+		"<unterminated",
+		"<b <r 4>>",
+	}
+	for _, s := range seeds {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, raw string) {
+		_ = validateCPSSyntax(raw)
+	})
+}
+

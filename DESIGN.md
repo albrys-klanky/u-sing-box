@@ -10,8 +10,8 @@
   - Repository: `https://github.com/SagerNet/wireguard-go`
   - Module version in `sing-box v1.14.9` `go.mod`: `v0.0.8-0.20261125120826-afd160a056dc`
   - Commit SHA: `afd160a056dc45a17d04fad4c4647fa7144f00c5`
-- **Clean-Room Rule:**
-  - The engine under `./third_party/wireguard-awg` (`module github.com/local/wireguard-awg`) is derived exclusively from `SagerNet/wireguard-go @ afd160a056dc` and implements AmneziaWG 1.0 / 1.5 / 2.0 / 3.0 / 3.1 clean-room from the public AmneziaWG documentation (`https://docs.amnezia.org/documentation/amnezia-wg/`).
+- **Engine Provenance & Protocol Implementation:**
+  - The engine under `./third_party/wireguard-awg` (`module github.com/local/wireguard-awg`) is a modified fork of `SagerNet/wireguard-go @ afd160a056dc`, extended with an independent (clean-room) implementation of the AmneziaWG 1.0 / 1.5 / 2.0 / 3.0 / 3.1 protocol written from the public AmneziaWG documentation (`https://docs.amnezia.org/documentation/amnezia-wg/`) without copying `amneziawg-go` source code.
   - Zero third-party forks are copied or imported.
   - Only in Stage 3B (post-debug verification) is `amnezia-vpn/amneziawg-go` (`v3.1.20261116`) compiled in `/tmp/awg-oracle` as an external black-box interop test binary and subsequently deleted.
 
@@ -235,3 +235,16 @@ In `RoutineReceiveIncoming`:
 - `RemoteIsDomain` fix in `protocol/amneziawg/endpoint.go`: check `it.Address != "" && !M.ParseAddr(it.Address).IsValid()` so server peers without static `address` do not trigger DNS resolver initialization or warnings.
 - `OutboundManager.Initialize` topologically sorts endpoints (`awg-outer` before `awg-inner`).
 - `StartStateStart` starts `awg-outer` before `awg-inner`. When `!hasDomainPeer`, setting `w.started.Store(true)` during `StartStateStart` ensures `awg-outer` is immediately ready for `awg-inner` even if `awg-inner` appears before `awg-outer` in JSON. When `awg-outer` has a domain peer (resolved in `StartStatePostStart`), `ClientBind` cleanly retries (`1s` backoff) until `awg-outer` transitions to started, preventing startup races or DNS loops.
+
+---
+
+## 5. Upstream Rebase & Maintenance Checklist
+
+Because `amneziawg` is intentionally isolated from upstream `wireguard` (so `git diff transport/wireguard protocol/wireguard` stays empty), future rebases onto newer upstream `SagerNet/sing-box` or `SagerNet/wireguard-go` releases should explicitly review and port relevant changes across these parallel component pairs:
+
+- `option/wireguard.go` ↔ `option/amneziawg.go` (shared WireGuard endpoint/peer/TUN fields)
+- `transport/wireguard/*` (10 files: `client_bind.go`, `device*.go`, `endpoint*.go`, `port.go`) ↔ `transport/amneziawg/*`
+- `protocol/wireguard/endpoint.go` ↔ `protocol/amneziawg/endpoint.go` (adapter lifecycle, DNS routing, TUN setup)
+- `include/wireguard*.go` ↔ `include/amneziawg*.go` (`with_wireguard` vs `with_awg` build-tag registration & stub)
+- `SagerNet/wireguard-go` (pin in root `go.mod`) ↔ `third_party/wireguard-awg` (`conn/`, `device/`, `ipc/`, `tun/` 3-way merge)
+
