@@ -1,7 +1,8 @@
 version: 2
 updates:
-  # Go module auto-updates (root go.mod, /test, and third_party/wireguard-awg) are intentionally
-  # disabled so the fork stays aligned with upstream SagerNet/sing-box tags without dependency churn.
+  # Dependabot version updates for Go modules (root go.mod, /test, and third_party/wireguard-awg)
+  # are intentionally disabled here so the fork stays aligned with upstream SagerNet/sing-box tags
+  # without routine version churn; GitHub Dependabot security updates are triaged deliberately per PR.
   - package-ecosystem: "github-actions"
     directory: "/"
     target-branch: "u-main"

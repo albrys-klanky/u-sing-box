@@ -51,16 +51,25 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          go mod verify
+          # Pre-PR #2 bootstrap indicator: include/amneziawg.go and third_party/wireguard-awg
+          # only exist after feat/amneziawg-3.1 merges into u-main, and must stay consistent.
+          HAS_AWG="$([ -f include/amneziawg.go ] && echo true || echo false)"
+          HAS_AWG_MOD="$([ -d third_party/wireguard-awg ] && echo true || echo false)"
+          if [ "${HAS_AWG}" != "${HAS_AWG_MOD}" ]; then
+            echo "Inconsistent AmneziaWG layout: include/amneziawg.go (${HAS_AWG}) vs third_party/wireguard-awg (${HAS_AWG_MOD})" >&2
+            exit 1
+          fi
           TAGS="$(tr -d '\n' < release/DEFAULT_BUILD_TAGS_OTHERS)"
-          if [ -f include/amneziawg.go ]; then
+          if [ "${HAS_AWG}" = "true" ]; then
             TAGS="${TAGS},with_awg"
           fi
           LDFLAGS="$(tr -d '\n' < release/LDFLAGS)"
           go build -tags "${TAGS}" -ldflags "${LDFLAGS}" -o /tmp/u-sing-box-codeql ./cmd/sing-box
-          rm -f /tmp/u-sing-box-codeql
-          if [ -d third_party/wireguard-awg ]; then
+          if [ "${HAS_AWG_MOD}" = "true" ]; then
             (
               cd third_party/wireguard-awg
+              go mod verify
               go build ./...
             )
           fi
@@ -69,3 +78,5 @@ jobs:
         uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4
         with:
           category: "/language:go"
+          # Dependabot and external-fork PRs receive a read-only token, which cannot upload SARIF.
+          upload: ${{ (github.actor == 'dependabot[bot]' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) && 'never' || 'always' }}
