@@ -5,20 +5,24 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 HELPER="${SCRIPT_DIR}/e2e_awg_helper.py"
 
+TMPDIR_E2E="$(mktemp -d /tmp/awg-e2e.XXXXXX)"
+
 if [ -z "${BIN:-}" ]; then
   if [ -x "${REPO_ROOT}/u-sing-box" ]; then
     BIN="${REPO_ROOT}/u-sing-box"
   elif [ -x "${REPO_ROOT}/sing-box-awg" ]; then
+    echo "WARNING: ${REPO_ROOT}/u-sing-box not found; falling back to deprecated ${REPO_ROOT}/sing-box-awg" >&2
     BIN="${REPO_ROOT}/sing-box-awg"
   else
-    BIN="/tmp/u-sing-box"
+    rm -rf "$TMPDIR_E2E"
+    echo "ERROR: BIN is not set and neither ${REPO_ROOT}/u-sing-box nor ${REPO_ROOT}/sing-box-awg was found; build it first or pass BIN=/path/to/binary" >&2
+    exit 1
   fi
 fi
-RACE_BIN="${RACE_BIN:-/tmp/u-sing-box-race}"
+RACE_BIN="${RACE_BIN:-${TMPDIR_E2E}/u-sing-box-race}"
 RACE_BUILD_TAGS="${RACE_BUILD_TAGS:-with_gvisor,with_wireguard,with_awg}"
 SKIP_RACE_BUILD="${SKIP_RACE_BUILD:-0}"
 
-TMPDIR_E2E="$(mktemp -d /tmp/awg-e2e.XXXXXX)"
 declare -a BG_PIDS=()
 declare -a NETNS_LIST=()
 

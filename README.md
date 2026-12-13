@@ -1,10 +1,10 @@
 # u-sing-box
 
-A GPLv3 derivative fork of [SagerNet/sing-box](https://github.com/SagerNet/sing-box) (`v1.14.9`) with native, isolated **AmneziaWG 1.0 / 2.0 / 3.1** (`"amneziawg"`) endpoint support (`-tags with_awg`).
+A derivative fork of [SagerNet/sing-box](https://github.com/SagerNet/sing-box) (`v1.14.9`) with native, isolated **AmneziaWG 1.0 / 2.0 / 3.1** (`"amneziawg"`) endpoint support (`-tags with_awg`).
 
 ## Notice
 
-This repository (`u-sing-box`, derivative binary `u-sing-box`, version `1.14.9-u-sing-box`) is an independent modified GPLv3 derivative of upstream `SagerNet/sing-box` (`v1.14.9`). It is **not** an official `SagerNet/sing-box` release and is not affiliated with SagerNet.
+This repository (`u-sing-box`, derivative binary `u-sing-box`, version `1.14.9-u-sing-box`) is an independent derivative fork of upstream `SagerNet/sing-box` (`v1.14.9`) distributed under the GPLv3 together with the upstream non-association and naming clause preserved in `LICENSE` (see `## License` below). It is **not** an official `SagerNet/sing-box` release and is not affiliated with SagerNet.
 
 - Upstream `"wireguard"` (`transport/wireguard`, `protocol/wireguard`, `github.com/sagernet/wireguard-go`) is kept untouched and isolated.
 - See [DESIGN.md](./DESIGN.md) and [REPORT.md](./REPORT.md) for architecture, JSON configuration options, build instructions ([`scripts/build-awg-linux-amd64.sh`](./scripts/build-awg-linux-amd64.sh)), and E2E test results.
