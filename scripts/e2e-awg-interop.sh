@@ -64,6 +64,14 @@ reset_netns() {
 cleanup() {
   local rc=$?
   set +e
+  if [ "$rc" -ne 0 ]; then
+    for lf in "$TMPDIR_INTEROP"/*.log; do
+      if [ -f "$lf" ]; then
+        echo "=== LOG: $lf ===" >&2
+        tail -n 80 "$lf" >&2 || true
+      fi
+    done
+  fi
   reset_netns
   rm -rf "$TMPDIR_INTEROP"
   exit "$rc"
@@ -720,9 +728,12 @@ scenario4_oracle_nested_servers_to_singbox_detour_client() {
   link_veth_mtu1500 ns_cli veth-c 10.202.1.2/24 ns_hop1 veth-h1a 10.202.1.1/24
   link_veth_mtu1500 ns_hop1 veth-h1b 10.202.2.1/24 ns_hop2 veth-h2 10.202.2.2/24
   add_dummy_target ns_hop2 198.51.100.10/32
-  # NOTE: ns_cli has NO route to 10.202.2.0/24 or default route via veth-c.
-  ip netns exec ns_hop1 sysctl -qw net.ipv4.ip_forward=1 net.ipv4.conf.all.rp_filter=0
-  ip netns exec ns_hop2 sysctl -qw net.ipv4.conf.all.rp_filter=0
+  # Keep DefaultInterfaceMonitor healthy on ns_cli while strictly blackholing inner server/target routes so inner AWG MUST traverse awg-outer.
+  set_default_route ns_cli veth-c 10.202.1.254
+  ip netns exec ns_cli ip route replace blackhole 10.202.2.0/24
+  ip netns exec ns_cli ip route replace blackhole 198.51.100.10/32
+  ip netns exec ns_hop1 sysctl -qw net.ipv4.ip_forward=1 net.ipv4.conf.all.rp_filter=0 net.ipv4.conf.default.rp_filter=0 net.ipv4.conf.veth-h1a.rp_filter=0 net.ipv4.conf.veth-h1b.rp_filter=0
+  ip netns exec ns_hop2 sysctl -qw net.ipv4.conf.all.rp_filter=0 net.ipv4.conf.default.rp_filter=0 net.ipv4.conf.veth-h2.rp_filter=0
   ip netns exec ns_hop2 ip route replace 10.210.0.0/24 via 10.202.2.1 dev veth-h2
 
   read -r CLI_OUT_PRIV CLI_OUT_PUB <<< "$(gen_kp)"
@@ -763,6 +774,7 @@ allowed_ip=10.210.0.2/32
 EOF
 )"
   start_oracle_iface "s4" ns_hop1 awgoout "10.210.0.1/24" 1380 "$hop1_uapi"
+  ip netns exec ns_hop1 sysctl -qw net.ipv4.conf.awgoout.rp_filter=0
 
   hop2_uapi="$(cat <<EOF
 private_key=$(b64_to_hex "$HOP2_PRIV")
@@ -786,6 +798,7 @@ allowed_ip=10.220.0.2/32
 EOF
 )"
   start_oracle_iface "s4" ns_hop2 awgoin "10.220.0.1/24" 1280 "$hop2_uapi"
+  ip netns exec ns_hop2 sysctl -qw net.ipv4.conf.awgoin.rp_filter=0
 
   cat > "$TMPDIR_INTEROP/s4_cli.json" <<EOF
 {

@@ -922,108 +922,172 @@ EOF
 # GROUP 6: Clean WG throughput parity (wireguard vs clean awg with zero obf)
 # ==============================================================================
 group6_plain_wg_throughput_parity() {
-  log "=== GROUP 6: Throughput parity (built-in wireguard vs clean awg with zero obfuscation) ==="
-  local wg_med=""
-  local awg_med=""
+  log "=== GROUP 6: Throughput parity (built-in wireguard vs clean awg, 5 interleaved paired rounds) ==="
+  reset_netns
+  create_ns ns_srv
+  create_ns ns_cli
+  link_veth_mtu1500 ns_srv veth-srv 10.200.1.1/24 ns_cli veth-cli 10.200.1.2/24
+  add_dummy_target ns_srv 198.51.100.10/32
+  set_default_route ns_srv veth-srv 10.200.1.254
+  set_default_route ns_cli veth-cli 10.200.1.1
 
-  for ep_type in wireguard awg; do
-    reset_netns
-    create_ns ns_srv
-    create_ns ns_cli
-    link_veth_mtu1500 ns_srv veth-srv 10.200.1.1/24 ns_cli veth-cli 10.200.1.2/24
-    add_dummy_target ns_srv 198.51.100.10/32
-    set_default_route ns_srv veth-srv 10.200.1.254
-    set_default_route ns_cli veth-cli 10.200.1.1
+  read -r WG_SRV_PRIV WG_SRV_PUB <<< "$(gen_kp)"
+  read -r WG_CLI_PRIV WG_CLI_PUB <<< "$(gen_kp)"
+  read -r AWG_SRV_PRIV AWG_SRV_PUB <<< "$(gen_kp)"
+  read -r AWG_CLI_PRIV AWG_CLI_PUB <<< "$(gen_kp)"
 
-    read -r SRV_PRIV SRV_PUB <<< "$(gen_kp)"
-    read -r CLI_PRIV CLI_PUB <<< "$(gen_kp)"
+  ip netns exec ns_srv python3 "$HELPER" echo-server --bind 0.0.0.0 --tcp-port 9000 --udp-port 9001 >"$TMPDIR_E2E/g6_echo.log" 2>&1 &
+  track_pid $!
+  wait_tcp_port ns_srv 127.0.0.1 9000 || die "echo server failed in g6"
 
-    ip netns exec ns_srv python3 "$HELPER" echo-server --bind 0.0.0.0 --tcp-port 9000 --udp-port 9001 >"$TMPDIR_E2E/g6_${ep_type}_echo.log" 2>&1 &
-    track_pid $!
-    wait_tcp_port ns_srv 127.0.0.1 9000 || die "echo server failed in g6 ($ep_type)"
-
-    cat > "$TMPDIR_E2E/g6_${ep_type}_srv.json" <<EOF
+  cat > "$TMPDIR_E2E/g6_wg_srv.json" <<EOF
 {
   "log": { "level": "warn" },
   "endpoints": [
     {
-      "type": "$ep_type",
-      "tag": "ep-srv",
+      "type": "wireguard",
+      "tag": "ep-wg-srv",
       "system": false,
       "mtu": 1408,
       "listen_port": 51820,
       "address": ["10.201.0.1/24"],
-      "private_key": "$SRV_PRIV",
+      "private_key": "$WG_SRV_PRIV",
       "peers": [
-        { "public_key": "$CLI_PUB", "allowed_ips": ["10.201.0.2/32"] }
+        { "public_key": "$WG_CLI_PUB", "allowed_ips": ["10.201.0.2/32"] }
       ]
     }
   ],
   "outbounds": [{ "type": "direct", "tag": "direct" }],
-  "route": { "rules": [{ "inbound": ["ep-srv"], "outbound": "direct" }] }
+  "route": { "rules": [{ "inbound": ["ep-wg-srv"], "outbound": "direct" }] }
 }
 EOF
 
-    cat > "$TMPDIR_E2E/g6_${ep_type}_cli.json" <<EOF
+  cat > "$TMPDIR_E2E/g6_wg_cli.json" <<EOF
 {
   "log": { "level": "warn" },
   "inbounds": [
-    { "type": "socks", "tag": "socks-in", "listen": "127.0.0.1", "listen_port": 1080 }
+    { "type": "socks", "tag": "socks-wg", "listen": "127.0.0.1", "listen_port": 1080 }
   ],
   "endpoints": [
     {
-      "type": "$ep_type",
-      "tag": "ep-cli",
+      "type": "wireguard",
+      "tag": "ep-wg-cli",
       "system": false,
       "mtu": 1408,
       "address": ["10.201.0.2/32"],
-      "private_key": "$CLI_PRIV",
+      "private_key": "$WG_CLI_PRIV",
       "peers": [
         {
           "address": "10.200.1.1",
           "port": 51820,
-          "public_key": "$SRV_PUB",
+          "public_key": "$WG_SRV_PUB",
           "allowed_ips": ["0.0.0.0/0"]
         }
       ]
     }
   ],
-  "route": { "rules": [{ "inbound": ["socks-in"], "outbound": "ep-cli" }] }
+  "route": { "rules": [{ "inbound": ["socks-wg"], "outbound": "ep-wg-cli" }] }
 }
 EOF
 
-    ip netns exec ns_srv "$BIN" run -c "$TMPDIR_E2E/g6_${ep_type}_srv.json" >"$TMPDIR_E2E/g6_${ep_type}_srv.log" 2>&1 &
-    track_pid $!
-    sleep 0.4
-    ip netns exec ns_cli "$BIN" run -c "$TMPDIR_E2E/g6_${ep_type}_cli.json" >"$TMPDIR_E2E/g6_${ep_type}_cli.log" 2>&1 &
-    track_pid $!
-    wait_tcp_port ns_cli 127.0.0.1 1080 || die "SOCKS port never opened in g6 ($ep_type)"
+  cat > "$TMPDIR_E2E/g6_awg_srv.json" <<EOF
+{
+  "log": { "level": "warn" },
+  "endpoints": [
+    {
+      "type": "awg",
+      "tag": "ep-awg-srv",
+      "system": false,
+      "mtu": 1408,
+      "listen_port": 51821,
+      "address": ["10.202.0.1/24"],
+      "private_key": "$AWG_SRV_PRIV",
+      "peers": [
+        { "public_key": "$AWG_CLI_PUB", "allowed_ips": ["10.202.0.2/32"] }
+      ]
+    }
+  ],
+  "outbounds": [{ "type": "direct", "tag": "direct" }],
+  "route": { "rules": [{ "inbound": ["ep-awg-srv"], "outbound": "direct" }] }
+}
+EOF
 
-    ip netns exec ns_cli python3 "$HELPER" bench-tcp --socks 127.0.0.1:1080 --dst-ip 198.51.100.10 --dst-port 9000 --bytes 4194304 --timeout 30
-    local samples=()
-    for run in 1 2 3; do
-      local out mib
-      out="$(ip netns exec ns_cli python3 "$HELPER" bench-tcp --socks 127.0.0.1:1080 --dst-ip 198.51.100.10 --dst-port 9000 --bytes 33554432 --timeout 90)"
-      log "g6[$ep_type] run=$run: $out"
-      mib="$(echo "$out" | sed -n 's/.*mib_s=\([0-9.]*\).*/\1/p')"
-      [ -n "$mib" ] || die "failed to parse mib_s from: $out"
-      samples+=("$mib")
-    done
+  cat > "$TMPDIR_E2E/g6_awg_cli.json" <<EOF
+{
+  "log": { "level": "warn" },
+  "inbounds": [
+    { "type": "socks", "tag": "socks-awg", "listen": "127.0.0.1", "listen_port": 1081 }
+  ],
+  "endpoints": [
+    {
+      "type": "awg",
+      "tag": "ep-awg-cli",
+      "system": false,
+      "mtu": 1408,
+      "address": ["10.202.0.2/32"],
+      "private_key": "$AWG_CLI_PRIV",
+      "peers": [
+        {
+          "address": "10.200.1.1",
+          "port": 51821,
+          "public_key": "$AWG_SRV_PUB",
+          "allowed_ips": ["0.0.0.0/0"]
+        }
+      ]
+    }
+  ],
+  "route": { "rules": [{ "inbound": ["socks-awg"], "outbound": "ep-awg-cli" }] }
+}
+EOF
 
-    local median
-    median="$(python3 -c "xs = sorted([float(x) for x in '''${samples[*]}'''.split()]); print(f'{xs[1]:.2f}')")"
-    if [ "$ep_type" = "wireguard" ]; then
-      wg_med="$median"
-    else
-      awg_med="$median"
-    fi
+  ip netns exec ns_srv "$BIN" run -c "$TMPDIR_E2E/g6_wg_srv.json" >"$TMPDIR_E2E/g6_wg_srv.log" 2>&1 &
+  track_pid $!
+  ip netns exec ns_srv "$BIN" run -c "$TMPDIR_E2E/g6_awg_srv.json" >"$TMPDIR_E2E/g6_awg_srv.log" 2>&1 &
+  track_pid $!
+  sleep 0.4
+  ip netns exec ns_cli "$BIN" run -c "$TMPDIR_E2E/g6_wg_cli.json" >"$TMPDIR_E2E/g6_wg_cli.log" 2>&1 &
+  track_pid $!
+  ip netns exec ns_cli "$BIN" run -c "$TMPDIR_E2E/g6_awg_cli.json" >"$TMPDIR_E2E/g6_awg_cli.log" 2>&1 &
+  track_pid $!
+
+  wait_tcp_port ns_cli 127.0.0.1 1080 || die "WG SOCKS port 1080 never opened in g6"
+  wait_tcp_port ns_cli 127.0.0.1 1081 || die "AWG SOCKS port 1081 never opened in g6"
+
+  # Warm up both tunnels (4 MiB each)
+  ip netns exec ns_cli python3 "$HELPER" bench-tcp --socks 127.0.0.1:1080 --dst-ip 198.51.100.10 --dst-port 9000 --bytes 4194304 --timeout 30
+  ip netns exec ns_cli python3 "$HELPER" bench-tcp --socks 127.0.0.1:1081 --dst-ip 198.51.100.10 --dst-port 9000 --bytes 4194304 --timeout 30
+
+  local wg_samples=()
+  local awg_samples=()
+  for run in 1 2 3 4 5; do
+    local out_wg out_awg mib_wg mib_awg
+    out_wg="$(ip netns exec ns_cli python3 "$HELPER" bench-tcp --socks 127.0.0.1:1080 --dst-ip 198.51.100.10 --dst-port 9000 --bytes 33554432 --timeout 90)"
+    mib_wg="$(echo "$out_wg" | sed -n 's/.*mib_s=\([0-9.]*\).*/\1/p')"
+    [ -n "$mib_wg" ] || die "failed to parse wireguard mib_s from: $out_wg"
+
+    out_awg="$(ip netns exec ns_cli python3 "$HELPER" bench-tcp --socks 127.0.0.1:1081 --dst-ip 198.51.100.10 --dst-port 9000 --bytes 33554432 --timeout 90)"
+    mib_awg="$(echo "$out_awg" | sed -n 's/.*mib_s=\([0-9.]*\).*/\1/p')"
+    [ -n "$mib_awg" ] || die "failed to parse awg mib_s from: $out_awg"
+
+    log "g6 round=$run: wg=${mib_wg} MiB/s, awg=${mib_awg} MiB/s"
+    wg_samples+=("$mib_wg")
+    awg_samples+=("$mib_awg")
   done
 
-  local ratio
-  ratio="$(python3 -c "wg=float('$wg_med'); awg=float('$awg_med'); print(f'{(awg/wg) if wg>0 else 0.0:.4f}')")"
-  log "THROUGHPUT_PARITY wg_mib_s=$wg_med awg_plain_mib_s=$awg_med ratio=$ratio"
-  python3 -c "import sys; r=float('$ratio'); sys.exit(0 if r >= 0.85 else 1)" \
-    || die "clean awg throughput parity below threshold: ratio=$ratio (wg=$wg_med, awg=$awg_med)"
+  read -r wg_med awg_med ratio paired_med <<< "$(python3 - "${wg_samples[*]}" "${awg_samples[*]}" <<'PY'
+import statistics, sys
+wg = [float(x) for x in sys.argv[1].split()]
+awg = [float(x) for x in sys.argv[2].split()]
+wg_med = statistics.median(wg)
+awg_med = statistics.median(awg)
+ratio = (awg_med / wg_med) if wg_med > 0 else 0.0
+paired_med = statistics.median([a / w for w, a in zip(wg, awg)])
+print(f"{wg_med:.2f} {awg_med:.2f} {ratio:.4f} {paired_med:.4f}")
+PY
+)"
+  log "THROUGHPUT_PARITY wg_mib_s=$wg_med awg_plain_mib_s=$awg_med ratio=$ratio paired_median_ratio=$paired_med"
+  python3 -c "import sys; r=float('$paired_med'); sys.exit(0 if r >= 0.85 else 1)" \
+    || die "clean awg throughput parity below threshold: paired_median_ratio=$paired_med (wg=$wg_med, awg=$awg_med, ratio=$ratio)"
 }
 
 main() {
