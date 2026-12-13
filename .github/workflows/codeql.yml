@@ -44,6 +44,8 @@ jobs:
         uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4
         with:
           languages: go
+          # Workflow triggers are automatic (push/pull_request/schedule); "manual" here is CodeQL's
+          # build-tracing mode so it traces our custom build step below instead of default autobuild.
           build-mode: manual
           queries: security-extended
 
@@ -79,4 +81,4 @@ jobs:
         with:
           category: "/language:go"
           # Dependabot and external-fork PRs receive a read-only token, which cannot upload SARIF.
-          upload: ${{ (github.actor == 'dependabot[bot]' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) && 'never' || 'always' }}
+          upload: ${{ (github.actor == 'dependabot[bot]' || (github.event_name == 'pull_request' && (github.event.pull_request.user.login == 'dependabot[bot]' || github.event.pull_request.head.repo.full_name != github.repository))) && 'never' || 'always' }}
