@@ -263,7 +263,7 @@ EOF
   track_pid $!
 
   wait_socks_and_transfer ns_cli "127.0.0.1:1080" "198.51.100.10" 9000 9001 262144 32 900
-  if [ "$ep_type" = "amneziawg" ]; then
+  if [ "$ep_type" = "awg" ]; then
     ip netns exec ns_cli python3 "$HELPER" tcp-check --socks 127.0.0.1:1080 --dst-host "echo.awg.test" --dst-port 9000 --bytes 65536 --timeout 20
   fi
 
@@ -312,8 +312,9 @@ group1_awg31_wire_and_profiles() {
 EOF
 )"
   local pcap1="$TMPDIR_E2E/g1_awg31.pcap"
-  run_pair_scenario "g1_awg31" "$BIN" "amneziawg" false "$awg31_fields" '"persistent_keepalive_interval": "15-25",' "$pcap1"
-  python3 "$HELPER" verify-pcap --pcap "$pcap1" --port 51820 --i1-hex "474554202f2048545450" --i5-hex "feedface" --jc 4 --jmin 32 --jmax 120 --min-init-len 164
+  run_pair_scenario "g1_awg31" "$BIN" "awg" false "$awg31_fields" '"persistent_keepalive_interval": "15-25",' "$pcap1"
+  python3 "$HELPER" verify-pcap --pcap "$pcap1" --port 51820 --i1-hex "474554202f2048545450" --i5-hex "feedface" --jc 4 --jmin 32 --jmax 120 --min-init-len 164 \
+    --hpk "$hpk" --s1 16 --s2 16 --s3 16 --s4 16 --h1 10000-20000 --h2 20001-30000 --h3 30001-40000 --h4 40001-50000 --expect-trailers
 
   # AWG 2.0
   local awg20_fields
@@ -333,7 +334,7 @@ EOF
       "i2": "<rc 6>",
 EOF
 )"
-  run_pair_scenario "g1_awg20" "$BIN" "amneziawg" false "$awg20_fields" ""
+  run_pair_scenario "g1_awg20" "$BIN" "awg" false "$awg20_fields" ""
 
   # AWG 1.0
   local awg10_fields
@@ -349,7 +350,7 @@ EOF
       "h4": 4444,
 EOF
 )"
-  run_pair_scenario "g1_awg10" "$BIN" "amneziawg" false "$awg10_fields" ""
+  run_pair_scenario "g1_awg10" "$BIN" "awg" false "$awg10_fields" ""
 
   # Disparate S_i + RandomTrailers + wide H1..H4 + HPK
   local hpk_disp
@@ -368,7 +369,7 @@ EOF
       "random_trailers": true,
 EOF
 )"
-  run_pair_scenario "g1_disparate" "$BIN" "amneziawg" false "$disp_fields" ""
+  run_pair_scenario "g1_disparate" "$BIN" "awg" false "$disp_fields" ""
 
   # WARP-compatible reserved + Jc/Jmin/Jmax + I1
   local warp_fields
@@ -379,7 +380,7 @@ EOF
       "i1": "<b 0xdeadbeef>",
 EOF
 )"
-  run_pair_scenario "g1_warp_reserved" "$BIN" "amneziawg" false "$warp_fields" "" "" '"reserved": [1, 2, 3],'
+  run_pair_scenario "g1_warp_reserved" "$BIN" "awg" false "$warp_fields" "" "" '"reserved": [1, 2, 3],'
 }
 
 # ==============================================================================
@@ -422,7 +423,7 @@ group3_multipeer_server_roaming_both_stacks() {
   "log": { "level": "info" },
   "endpoints": [
     {
-      "type": "amneziawg",
+      "type": "awg",
       "tag": "awg-srv",
       "system": $srv_sys,
       "listen_port": 51820,
@@ -455,7 +456,7 @@ EOF
   "inbounds": [{ "type": "socks", "tag": "socks-in", "listen": "127.0.0.1", "listen_port": 1080 }],
   "endpoints": [
     {
-      "type": "amneziawg",
+      "type": "awg",
       "tag": "awg-cli",
       "address": ["$tun_ip"],
       "private_key": "$priv",
@@ -569,7 +570,7 @@ group4_nested_awg_and_mtu1500() {
   "log": { "level": "info" },
   "endpoints": [
     {
-      "type": "amneziawg",
+      "type": "awg",
       "tag": "awg-outer-srv",
       "mtu": 1380,
       "listen_port": 51820,
@@ -595,7 +596,7 @@ EOF
   "log": { "level": "info" },
   "endpoints": [
     {
-      "type": "amneziawg",
+      "type": "awg",
       "tag": "awg-inner-srv",
       "mtu": 1280,
       "listen_port": 51821,
@@ -619,7 +620,7 @@ EOF
     local ep_outer ep_inner eps_block
     ep_outer="$(cat <<EOF
     {
-      "type": "amneziawg",
+      "type": "awg",
       "tag": "awg-outer",
       "mtu": 1380,
       "address": ["10.210.0.2/32"],
@@ -643,7 +644,7 @@ EOF
 )"
     ep_inner="$(cat <<EOF
     {
-      "type": "amneziawg",
+      "type": "awg",
       "tag": "awg-inner",
       "mtu": 1280,
       "detour": "awg-outer",
@@ -729,7 +730,7 @@ EOF
   "log": { "level": "info" },
   "endpoints": [
     {
-      "type": "amneziawg",
+      "type": "awg",
       "tag": "awg-exit",
       "mtu": 1280,
       "listen_port": 51821,
@@ -754,7 +755,7 @@ EOF
   "log": { "level": "info" },
   "endpoints": [
     {
-      "type": "amneziawg",
+      "type": "awg",
       "tag": "awg-in",
       "mtu": 1380,
       "listen_port": 51820,
@@ -769,7 +770,7 @@ EOF
       ]
     },
     {
-      "type": "amneziawg",
+      "type": "awg",
       "tag": "awg-out",
       "mtu": 1280,
       "address": ["10.212.0.2/32"],
@@ -798,7 +799,7 @@ EOF
   "inbounds": [{ "type": "socks", "tag": "socks-in", "listen": "127.0.0.1", "listen_port": 1080 }],
   "endpoints": [
     {
-      "type": "amneziawg",
+      "type": "awg",
       "tag": "awg-cli",
       "mtu": 1380,
       "address": ["10.211.0.2/32"],
@@ -862,7 +863,7 @@ group5_race_shutdown_and_link_flap() {
       "random_trailers": true,
 EOF
 )"
-  run_pair_scenario "g5_race" "$RACE_BIN" "amneziawg" false "$race_awg" '"persistent_keepalive_interval": 10,'
+  run_pair_scenario "g5_race" "$RACE_BIN" "awg" false "$race_awg" '"persistent_keepalive_interval": 10,'
 
   # Verify clean SIGINT shutdown on client and SIGTERM shutdown on server without hangs or DATA RACE
   local race_pids=("${BG_PIDS[@]}")
@@ -902,7 +903,7 @@ EOF
 
   # Link flap & local address change recovery test
   log "Testing link flap recovery (ip link down -> up + IP change)"
-  run_pair_scenario "g5_flap" "$BIN" "amneziawg" false "$race_awg" '"persistent_keepalive_interval": 2,'
+  run_pair_scenario "g5_flap" "$BIN" "awg" false "$race_awg" '"persistent_keepalive_interval": 2,'
   ip netns exec ns_cli ip link set veth-cli down
   sleep 1
   ip netns exec ns_cli ip link set veth-cli up
@@ -912,6 +913,114 @@ EOF
   sleep 2
   wait_socks_and_transfer ns_cli "127.0.0.1:1080" "198.51.100.10" 9000 9001 262144 20 900
   log "Verified tunnel recovered cleanly after link flap and local IP change"
+}
+
+# ==============================================================================
+# GROUP 6: Clean WG throughput parity (wireguard vs clean awg with zero obf)
+# ==============================================================================
+group6_plain_wg_throughput_parity() {
+  log "=== GROUP 6: Throughput parity (built-in wireguard vs clean awg with zero obfuscation) ==="
+  local wg_med=""
+  local awg_med=""
+
+  for ep_type in wireguard awg; do
+    reset_netns
+    create_ns ns_srv
+    create_ns ns_cli
+    link_veth_mtu1500 ns_srv veth-srv 10.200.1.1/24 ns_cli veth-cli 10.200.1.2/24
+    add_dummy_target ns_srv 198.51.100.10/32
+    set_default_route ns_srv veth-srv 10.200.1.254
+    set_default_route ns_cli veth-cli 10.200.1.1
+
+    read -r SRV_PRIV SRV_PUB <<< "$(gen_kp)"
+    read -r CLI_PRIV CLI_PUB <<< "$(gen_kp)"
+
+    ip netns exec ns_srv python3 "$HELPER" echo-server --bind 0.0.0.0 --tcp-port 9000 --udp-port 9001 >"$TMPDIR_E2E/g6_${ep_type}_echo.log" 2>&1 &
+    track_pid $!
+    wait_tcp_port ns_srv 127.0.0.1 9000 || die "echo server failed in g6 ($ep_type)"
+
+    cat > "$TMPDIR_E2E/g6_${ep_type}_srv.json" <<EOF
+{
+  "log": { "level": "warn" },
+  "endpoints": [
+    {
+      "type": "$ep_type",
+      "tag": "ep-srv",
+      "system": false,
+      "mtu": 1408,
+      "listen_port": 51820,
+      "address": ["10.201.0.1/24"],
+      "private_key": "$SRV_PRIV",
+      "peers": [
+        { "public_key": "$CLI_PUB", "allowed_ips": ["10.201.0.2/32"] }
+      ]
+    }
+  ],
+  "outbounds": [{ "type": "direct", "tag": "direct" }],
+  "route": { "rules": [{ "inbound": ["ep-srv"], "outbound": "direct" }] }
+}
+EOF
+
+    cat > "$TMPDIR_E2E/g6_${ep_type}_cli.json" <<EOF
+{
+  "log": { "level": "warn" },
+  "inbounds": [
+    { "type": "socks", "tag": "socks-in", "listen": "127.0.0.1", "listen_port": 1080 }
+  ],
+  "endpoints": [
+    {
+      "type": "$ep_type",
+      "tag": "ep-cli",
+      "system": false,
+      "mtu": 1408,
+      "address": ["10.201.0.2/32"],
+      "private_key": "$CLI_PRIV",
+      "peers": [
+        {
+          "address": "10.200.1.1",
+          "port": 51820,
+          "public_key": "$SRV_PUB",
+          "allowed_ips": ["0.0.0.0/0"]
+        }
+      ]
+    }
+  ],
+  "route": { "rules": [{ "inbound": ["socks-in"], "outbound": "ep-cli" }] }
+}
+EOF
+
+    ip netns exec ns_srv "$BIN" run -c "$TMPDIR_E2E/g6_${ep_type}_srv.json" >"$TMPDIR_E2E/g6_${ep_type}_srv.log" 2>&1 &
+    track_pid $!
+    sleep 0.4
+    ip netns exec ns_cli "$BIN" run -c "$TMPDIR_E2E/g6_${ep_type}_cli.json" >"$TMPDIR_E2E/g6_${ep_type}_cli.log" 2>&1 &
+    track_pid $!
+    wait_tcp_port ns_cli 127.0.0.1 1080 || die "SOCKS port never opened in g6 ($ep_type)"
+
+    ip netns exec ns_cli python3 "$HELPER" bench-tcp --socks 127.0.0.1:1080 --dst-ip 198.51.100.10 --dst-port 9000 --bytes 4194304 --timeout 30
+    local samples=()
+    for run in 1 2 3; do
+      local out mib
+      out="$(ip netns exec ns_cli python3 "$HELPER" bench-tcp --socks 127.0.0.1:1080 --dst-ip 198.51.100.10 --dst-port 9000 --bytes 33554432 --timeout 90)"
+      log "g6[$ep_type] run=$run: $out"
+      mib="$(echo "$out" | sed -n 's/.*mib_s=\([0-9.]*\).*/\1/p')"
+      [ -n "$mib" ] || die "failed to parse mib_s from: $out"
+      samples+=("$mib")
+    done
+
+    local median
+    median="$(python3 -c "xs = sorted([float(x) for x in '''${samples[*]}'''.split()]); print(f'{xs[1]:.2f}')")"
+    if [ "$ep_type" = "wireguard" ]; then
+      wg_med="$median"
+    else
+      awg_med="$median"
+    fi
+  done
+
+  local ratio
+  ratio="$(python3 -c "wg=float('$wg_med'); awg=float('$awg_med'); print(f'{(awg/wg) if wg>0 else 0.0:.4f}')")"
+  log "THROUGHPUT_PARITY wg_mib_s=$wg_med awg_plain_mib_s=$awg_med ratio=$ratio"
+  python3 -c "import sys; r=float('$ratio'); sys.exit(0 if r >= 0.85 else 1)" \
+    || die "clean awg throughput parity below threshold: ratio=$ratio (wg=$wg_med, awg=$awg_med)"
 }
 
 main() {
@@ -925,9 +1034,10 @@ main() {
   group3_multipeer_server_roaming_both_stacks
   group4_nested_awg_and_mtu1500
   group5_race_shutdown_and_link_flap
+  group6_plain_wg_throughput_parity
 
   reset_netns
-  log "ALL 5 E2E GROUPS PASSED SUCCESSFULLY"
+  log "ALL 6 E2E GROUPS PASSED SUCCESSFULLY"
 }
 
 main "$@"

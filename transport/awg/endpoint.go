@@ -1,4 +1,4 @@
-package amneziawg
+package awg
 
 import (
 	"context"
@@ -558,7 +558,7 @@ func (e *Endpoint) Start(postStart bool) error {
 	err = wgDevice.IpcSet(ipcConf.String())
 	if err != nil {
 		wgDevice.Close()
-		return E.Cause(err, "setup amneziawg")
+		return E.Cause(err, "setup awg")
 	}
 	e.device = wgDevice
 	e.pause = service.FromContext[pause.Manager](e.options.Context)

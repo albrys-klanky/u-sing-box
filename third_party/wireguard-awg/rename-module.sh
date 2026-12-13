@@ -3,7 +3,7 @@
 set -e -o pipefail
 
 OLD_MODULE_NAME="github.com/tailscale/wireguard-go"
-NEW_MODULE_NAME="github.com/local/wireguard-awg"
+NEW_MODULE_NAME="github.com/sagernet/wireguard-go"
 
 rules=$(cat <<EOF
 id: replace-module

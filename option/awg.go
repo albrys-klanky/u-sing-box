@@ -14,14 +14,14 @@ import (
 	"github.com/sagernet/sing/common/json/badoption"
 )
 
-type AmneziaWGEndpointOptions struct {
+type AWGEndpointOptions struct {
 	System       bool                             `json:"system,omitempty"`
 	Name         string                           `json:"name,omitempty"`
 	MTU          uint32                           `json:"mtu,omitempty"`
 	Address      badoption.Listable[netip.Prefix] `json:"address"`
 	PrivateKey   string                           `json:"private_key"`
 	ListenPort   uint16                           `json:"listen_port,omitempty"`
-	Peers        []AmneziaWGPeer                  `json:"peers,omitempty"`
+	Peers        []AWGPeer                        `json:"peers,omitempty"`
 	UDPTimeout   badoption.Duration               `json:"udp_timeout,omitempty"`
 	UDPMapping   UDPNATBehavior                   `json:"udp_mapping,omitempty"`
 	UDPFiltering UDPNATBehavior                   `json:"udp_filtering,omitempty"`
@@ -57,7 +57,7 @@ type AmneziaWGEndpointOptions struct {
 	DisableCookies         bool            `json:"disable_cookies,omitempty"`
 }
 
-type AmneziaWGPeer struct {
+type AWGPeer struct {
 	Address                     string                           `json:"address,omitempty"`
 	Port                        uint16                           `json:"port,omitempty"`
 	PublicKey                   string                           `json:"public_key,omitempty"`

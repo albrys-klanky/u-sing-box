@@ -687,6 +687,7 @@ func (peer *Peer) processInboundContainer(elemsContainer *QueueInboundElementsCo
 			ep.FromPeer(peer.handshake.remoteStatic)
 		}
 		rxBytesLen += uint64(len(elem.packet) + MinMessageSize)
+		peer.updateUDPWindow(int(elem.padding) + MessageTransportHeaderSize + len(elem.packet))
 
 		if len(elem.packet) == 0 || (elem.packet[0] == 0 && isZero(elem.packet)) {
 			device.log.Verbosef("%v - Receiving keepalive packet", peer)

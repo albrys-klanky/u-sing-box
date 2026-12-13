@@ -17,7 +17,7 @@ const (
 	TypeTrojan             = "trojan"
 	TypeNaive              = "naive"
 	TypeWireGuard          = "wireguard"
-	TypeAmneziaWG          = "amneziawg"
+	TypeAWG                = "awg"
 	TypeHysteria           = "hysteria"
 	TypeTor                = "tor"
 	TypeSSH                = "ssh"
@@ -85,8 +85,8 @@ func ProxyDisplayName(proxyType string) string {
 		return "Naive"
 	case TypeWireGuard:
 		return "WireGuard"
-	case TypeAmneziaWG:
-		return "AmneziaWG"
+	case TypeAWG:
+		return "AWG"
 	case TypeHysteria:
 		return "Hysteria"
 	case TypeTor:

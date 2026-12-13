@@ -1,4 +1,4 @@
-package amneziawg
+package awg
 
 import (
 	"context"

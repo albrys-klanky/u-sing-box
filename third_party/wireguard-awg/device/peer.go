@@ -59,6 +59,7 @@ type Peer struct {
 		zeroKeyMaterial         *Timer
 		persistentKeepalive     *Timer
 		handshakeAttempts       atomic.Uint32
+		maxHandshakeAttempts    atomic.Uint32
 		needAnotherKeepalive    atomic.Bool
 		sentLastMinuteHandshake atomic.Bool
 	}
@@ -433,6 +434,9 @@ func (peer *Peer) SetEndpointFromPacket(endpoint conn.Endpoint) {
 	defer peer.endpoint.Unlock()
 	if peer.endpoint.disableRoaming {
 		return
+	}
+	if peer.endpoint.val != endpoint {
+		peer.udpWindow.Store(DefaultUdpWindow)
 	}
 	peer.endpoint.clearSrcOnTx = false
 	peer.endpoint.val = endpoint

@@ -9,10 +9,10 @@ on:
       - u-main
     paths:
       - 'third_party/wireguard-awg/**'
-      - 'option/amneziawg*'
-      - 'transport/amneziawg/**'
-      - 'protocol/amneziawg/**'
-      - 'include/amneziawg*'
+      - 'option/awg*'
+      - 'transport/awg/**'
+      - 'protocol/awg/**'
+      - 'include/awg*'
       - '.github/workflows/govulncheck.yml'
 
 permissions:
@@ -38,16 +38,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # Pre-PR #2 bootstrap guard: AmneziaWG packages arrive in feat/amneziawg-3.1.
+          # Pre-PR #2 bootstrap guard: AWG packages arrive in feat/amneziawg-3.1.
           # Fail hard on partial layout / renames so with_awg checks never skip silently.
-          HAS_AWG="$([ -f include/amneziawg.go ] && echo true || echo false)"
+          HAS_AWG="$([ -f include/awg.go ] && echo true || echo false)"
           HAS_AWG_MOD="$([ -d third_party/wireguard-awg ] && echo true || echo false)"
           if [ "${HAS_AWG}" != "${HAS_AWG_MOD}" ]; then
-            echo "Inconsistent AmneziaWG layout: include/amneziawg.go (${HAS_AWG}) vs third_party/wireguard-awg (${HAS_AWG_MOD})" >&2
+            echo "Inconsistent AWG layout: include/awg.go (${HAS_AWG}) vs third_party/wireguard-awg (${HAS_AWG_MOD})" >&2
             exit 1
           fi
-          if [ "${HAS_AWG}" = "true" ] && { [ ! -d transport/amneziawg ] || [ ! -d protocol/amneziawg ]; }; then
-            echo "AmneziaWG detected but transport/amneziawg or protocol/amneziawg directory is missing" >&2
+          if [ "${HAS_AWG}" = "true" ] && { [ ! -d transport/awg ] || [ ! -d protocol/awg ]; }; then
+            echo "AWG detected but transport/awg or protocol/awg directory is missing" >&2
             exit 1
           fi
           {
@@ -101,12 +101,12 @@ jobs:
           go mod verify
           TAGS="$(tr -d '\n' < release/DEFAULT_BUILD_TAGS_OTHERS),with_awg"
           set +e
-          govulncheck -tags "${TAGS}" ./option/... ./transport/amneziawg/... ./protocol/amneziawg/... ./include/... > /tmp/govulncheck-root-awg.txt 2>&1
+          govulncheck -tags "${TAGS}" ./option/... ./transport/awg/... ./protocol/awg/... ./include/... > /tmp/govulncheck-root-awg.txt 2>&1
           RC=$?
           set -e
           cat /tmp/govulncheck-root-awg.txt
           {
-            echo "### AmneziaWG root packages (\`govulncheck -tags ...,with_awg\` exit: ${RC})"
+            echo "### AWG root packages (\`govulncheck -tags ...,with_awg\` exit: ${RC})"
             echo '```'
             tail -n 120 /tmp/govulncheck-root-awg.txt
             echo '```'

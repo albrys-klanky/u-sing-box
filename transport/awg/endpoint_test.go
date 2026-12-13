@@ -1,4 +1,4 @@
-package amneziawg
+package awg
 
 import (
 	"context"
@@ -170,7 +170,11 @@ func FuzzValidateCPSSyntax(f *testing.F) {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, raw string) {
-		_ = validateCPSSyntax(raw)
+		if err := validateCPSSyntax(raw); err == nil {
+			if strings.ContainsAny(raw, "\r\n") {
+				t.Fatalf("validateCPSSyntax unexpectedly accepted newline in %q", raw)
+			}
+		}
 	})
 }
 

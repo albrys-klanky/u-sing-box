@@ -88,7 +88,11 @@ func (peer *Peer) timersActive() bool {
 }
 
 func expiredRetransmitHandshake(peer *Peer) {
-	maxAttempts := peer.device.maxHandshakeAttempts()
+	maxAttempts := peer.timers.maxHandshakeAttempts.Load()
+	if maxAttempts == 0 && peer.timers.handshakeAttempts.Load() == 0 {
+		maxAttempts = peer.device.maxHandshakeAttempts()
+		peer.timers.maxHandshakeAttempts.Store(maxAttempts)
+	}
 	if peer.timers.handshakeAttempts.Load() > maxAttempts {
 		peer.device.log.Verbosef("%s - Handshake did not complete after %d attempts, giving up", peer, maxAttempts+2)
 
@@ -200,6 +204,9 @@ func (peer *Peer) timersAnyAuthenticatedPacketReceived() {
 
 /* Should be called after a handshake initiation message is sent. */
 func (peer *Peer) timersHandshakeInitiated() {
+	if peer.timers.handshakeAttempts.Load() == 0 {
+		peer.timers.maxHandshakeAttempts.Store(peer.device.maxHandshakeAttempts())
+	}
 	if peer.timersActive() {
 		peer.timers.retransmitHandshake.Mod(peer.device.rekeyTimeout() + time.Millisecond*time.Duration(fastrandn(RekeyTimeoutJitterMaxMs)))
 	}
@@ -212,6 +219,7 @@ func (peer *Peer) timersHandshakeComplete() {
 		peer.timers.retransmitHandshake.Del()
 	}
 	peer.timers.handshakeAttempts.Store(0)
+	peer.timers.maxHandshakeAttempts.Store(0)
 	peer.timers.sentLastMinuteHandshake.Store(false)
 	peer.lastHandshakeNano.Store(time.Now().UnixNano())
 }

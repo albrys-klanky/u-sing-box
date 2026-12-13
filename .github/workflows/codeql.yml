@@ -54,12 +54,12 @@ jobs:
         run: |
           set -euo pipefail
           go mod verify
-          # Pre-PR #2 bootstrap indicator: include/amneziawg.go and third_party/wireguard-awg
+          # Pre-PR #2 bootstrap indicator: include/awg.go and third_party/wireguard-awg
           # only exist after feat/amneziawg-3.1 merges into u-main, and must stay consistent.
-          HAS_AWG="$([ -f include/amneziawg.go ] && echo true || echo false)"
+          HAS_AWG="$([ -f include/awg.go ] && echo true || echo false)"
           HAS_AWG_MOD="$([ -d third_party/wireguard-awg ] && echo true || echo false)"
           if [ "${HAS_AWG}" != "${HAS_AWG_MOD}" ]; then
-            echo "Inconsistent AmneziaWG layout: include/amneziawg.go (${HAS_AWG}) vs third_party/wireguard-awg (${HAS_AWG_MOD})" >&2
+            echo "Inconsistent AWG layout: include/awg.go (${HAS_AWG}) vs third_party/wireguard-awg (${HAS_AWG_MOD})" >&2
             exit 1
           fi
           TAGS="$(tr -d '\n' < release/DEFAULT_BUILD_TAGS_OTHERS)"

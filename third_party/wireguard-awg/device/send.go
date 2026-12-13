@@ -841,6 +841,18 @@ func (device *Device) RoutineEncryption(id int) {
 
 	for elemsContainer := range device.queue.encryption.c {
 		for _, elem := range elemsContainer.elems {
+			if p := device.paddings.transport.Load(); p != elem.padding {
+				oldContentOffset := MessageEncapsulatingTransportSize + int(elem.padding) + MessageTransportHeaderSize
+				newContentOffset := MessageEncapsulatingTransportSize + int(p) + MessageTransportHeaderSize
+				if newContentOffset+len(elem.packet)+chacha20poly1305.Overhead > len(elem.buffer) {
+					elem.packet = nil
+					continue
+				}
+				n := copy(elem.buffer[newContentOffset:], elem.buffer[oldContentOffset:oldContentOffset+len(elem.packet)])
+				elem.packet = elem.buffer[newContentOffset : newContentOffset+n]
+				elem.padding = p
+			}
+
 			s4 := int(elem.padding)
 			headerStart := MessageEncapsulatingTransportSize + s4
 			contentOffset := headerStart + MessageTransportHeaderSize
@@ -956,18 +968,24 @@ func (peer *Peer) processOutboundContainer(elemsContainer *QueueOutboundElements
 
 	dataSent := false
 	for _, elem := range elemsContainer.elems {
+		if len(elem.packet) == 0 {
+			continue
+		}
 		if !elem.isKeepalive {
 			dataSent = true
 		}
 		scratch = append(scratch, elem.packet)
 	}
 
-	peer.timersAnyAuthenticatedPacketTraversal()
-	peer.timersAnyAuthenticatedPacketSent()
+	var err error
+	if len(scratch) > 0 {
+		peer.timersAnyAuthenticatedPacketTraversal()
+		peer.timersAnyAuthenticatedPacketSent()
 
-	err := peer.SendBuffers(scratch)
-	if dataSent {
-		peer.timersDataSent()
+		err = peer.SendBuffers(scratch)
+		if dataSent {
+			peer.timersDataSent()
+		}
 	}
 	peer.queuedOutboundPackets.Add(-int32(len(elemsContainer.elems)))
 	for _, elem := range elemsContainer.elems {
