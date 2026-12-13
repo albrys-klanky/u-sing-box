@@ -52,7 +52,7 @@ jobs:
           {
             echo "has_awg=$([ -f include/amneziawg.go ] && echo true || echo false)"
             echo "has_awg_mod=$([ -d third_party/wireguard-awg ] && echo true || echo false)"
-            echo "has_e2e=$([ -f scripts/e2e-awg-netns.sh ] && echo true || echo false)"
+            echo "has_e2e=$([ -x scripts/e2e-awg-netns.sh ] && echo true || echo false)"
             echo "has_build_script=$([ -x scripts/build-awg-linux-amd64.sh ] && echo true || echo false)"
           } >> "$GITHUB_OUTPUT"
 
@@ -60,14 +60,19 @@ jobs:
         shell: bash
         env:
           HAS_AWG: ${{ steps.detect.outputs.has_awg }}
+          HAS_E2E: ${{ steps.detect.outputs.has_e2e }}
         run: |
           set -euo pipefail
           git diff --exit-code 45705f2fd5aaece9b64ee55802b5ec04e658c6a0 -- transport/wireguard protocol/wireguard
-          if grep -Eq 'replace[[:space:]]+github\.com/sagernet/wireguard-go' go.mod; then
+          if ! go mod edit -json | jq -e '[.Replace[]? | select(.Old.Path == "github.com/sagernet/wireguard-go")] | length == 0' >/dev/null; then
             echo "Forbidden replace directive for github.com/sagernet/wireguard-go found in go.mod" >&2
             exit 1
           fi
           if [ "${HAS_AWG}" = "true" ]; then
+            if [ "${HAS_E2E}" != "true" ]; then
+              echo "AmneziaWG is present (include/amneziawg.go) but executable scripts/e2e-awg-netns.sh is missing" >&2
+              exit 1
+            fi
             TAGS="$(tr -d '\n' < release/DEFAULT_BUILD_TAGS_OTHERS),with_awg"
             DEPS="$(go list -tags "${TAGS}" -deps ./protocol/wireguard)"
             grep -q '^github\.com/sagernet/wireguard-go' <<< "$DEPS"
@@ -77,15 +82,17 @@ jobs:
             fi
           fi
 
-      - name: Build without with_awg and verify stub
+      - name: Vet, unit-test, and build without with_awg
         shell: bash
         run: |
           set -euo pipefail
           TAGS="$(tr -d '\n' < release/DEFAULT_BUILD_TAGS_OTHERS)"
-          BASE_LDFLAGS="$(tr -d '\n' < release/LDFLAGS)"
+          LDFLAGS="$(tr -d '\n' < release/LDFLAGS)"
+          go vet -tags "${TAGS}" ./cmd/sing-box ./constant/... ./option/...
+          go test -race -count=1 -tags "${TAGS}" -ldflags "${LDFLAGS}" ./constant/... ./option/...
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
             -trimpath \
-            -ldflags "${BASE_LDFLAGS}" \
+            -ldflags "${LDFLAGS}" \
             -tags "${TAGS}" \
             -o /tmp/u-sing-box-no-awg \
             ./cmd/sing-box
@@ -98,9 +105,7 @@ jobs:
             fi
             echo "$OUT"
             grep -q "with_awg" <<< "$OUT"
-            rm -f /tmp/awg-stub-check.json
           fi
-          rm -f /tmp/u-sing-box-no-awg
 
       - name: Vet and race-test third_party/wireguard-awg
         if: steps.detect.outputs.has_awg_mod == 'true'
@@ -128,9 +133,10 @@ jobs:
           if [ "${HAS_BUILD_SCRIPT}" = "true" ]; then
             ./scripts/build-awg-linux-amd64.sh ./dist/u-sing-box-linux-amd64
           else
+            FALLBACK_VERSION="$(git describe --tags --always --abbrev=7 | sed 's/^v//')-u-sing-box"
             CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
               -trimpath \
-              -ldflags "-X 'github.com/sagernet/sing-box/constant.Version=1.14.9-u-sing-box' ${LDFLAGS}" \
+              -ldflags "-X 'github.com/sagernet/sing-box/constant.Version=${FALLBACK_VERSION}' ${LDFLAGS}" \
               -tags "${TAGS}" \
               -o ./dist/u-sing-box-linux-amd64 \
               ./cmd/sing-box
@@ -187,4 +193,3 @@ jobs:
         run: |
           set -euo pipefail
           sudo env "PATH=$PATH" BIN=/tmp/u-sing-box-e2e ./scripts/e2e-awg-netns.sh
-          rm -f /tmp/u-sing-box-e2e /tmp/u-sing-box-race
