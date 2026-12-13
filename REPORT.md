@@ -29,7 +29,7 @@
 - `include/awg.go` (`//go:build with_awg`), `include/awg_stub.go` (`//go:build !with_awg`)
 - `transport/awg/`: `endpoint.go`, `endpoint_options.go`, `endpoint_test.go`, `client_bind.go`, `device.go`, `device_stack.go`, `device_stack_gonet.go`, `device_stack_stub.go`, `device_system.go`, `device_system_stack.go`, `port.go`
 - `protocol/awg/`: `endpoint.go`, `endpoint_test.go`
-- `third_party/wireguard-awg/` — isolated `github.com/local/wireguard-awg` fork of `SagerNet/wireguard-go` (`25` modified upstream files: `+1276/-199`, plus `8` new `device/awg_*.go` files covering AWG 1.0–3.1 wire logic, conditional `device/`-isolated WARP `reserved` support, crypto/no-leak tests, wire-effect tests, and fuzzers)
+- `third_party/wireguard-awg/` — isolated `github.com/local/wireguard-awg` fork of `SagerNet/wireguard-go` (`26` modified upstream files: `+1282/-200`, plus `8` new `device/awg_*.go` files covering AWG 1.0–3.1 wire logic, conditional `device/`-isolated WARP `reserved` support, crypto/no-leak tests, wire-effect tests, and fuzzers)
 - Docs, CI & scripts: `DESIGN.md`, `REPORT.md`, `scripts/build-awg-linux-amd64.sh`, `scripts/e2e-awg-netns.sh`, `scripts/e2e-awg-interop.sh`, `scripts/e2e_awg_helper.py`, `.github/workflows/fuzz.yml`, `.github/workflows/u-sing-box-ci.yml`
 
 ### Isolation Proof

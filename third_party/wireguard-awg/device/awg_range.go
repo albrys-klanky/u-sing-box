@@ -29,11 +29,11 @@ func ParseUintRange(s string, maxBound uint64) (UintRange, error) {
 	}
 	left, right, hasDash := strings.Cut(s, "-")
 	if !hasDash {
-		v, err := strconv.ParseUint(s, 10, 64)
+		v, err := strconv.ParseUint(s, 10, 32)
 		if err != nil {
 			return UintRange{}, fmt.Errorf("invalid range value %q: %w", s, err)
 		}
-		if v > maxBound {
+		if v > math.MaxUint32 || v > maxBound {
 			return UintRange{}, fmt.Errorf("value %d exceeds maximum %d", v, maxBound)
 		}
 		return UintRange{Min: uint32(v), Max: uint32(v)}, nil
@@ -41,11 +41,11 @@ func ParseUintRange(s string, maxBound uint64) (UintRange, error) {
 	if left == "" || right == "" {
 		return UintRange{}, fmt.Errorf("invalid range %q", s)
 	}
-	minVal, err := strconv.ParseUint(left, 10, 64)
+	minVal, err := strconv.ParseUint(left, 10, 32)
 	if err != nil {
 		return UintRange{}, fmt.Errorf("invalid range start %q: %w", left, err)
 	}
-	maxVal, err := strconv.ParseUint(right, 10, 64)
+	maxVal, err := strconv.ParseUint(right, 10, 32)
 	if err != nil {
 		return UintRange{}, fmt.Errorf("invalid range end %q: %w", right, err)
 	}
@@ -54,6 +54,9 @@ func ParseUintRange(s string, maxBound uint64) (UintRange, error) {
 	}
 	if minVal > maxVal {
 		return UintRange{}, fmt.Errorf("invalid range %q: min (%d) > max (%d)", s, minVal, maxVal)
+	}
+	if minVal > math.MaxUint32 || maxVal > math.MaxUint32 {
+		return UintRange{}, fmt.Errorf("range value exceeds uint32 maximum")
 	}
 	return UintRange{Min: uint32(minVal), Max: uint32(maxVal)}, nil
 }

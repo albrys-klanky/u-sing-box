@@ -82,9 +82,12 @@ func NewAWGUint16Range(minVal, maxVal uint16) (AWGUint16Range, error) {
 }
 
 func ParseAWGUint16Range(s string) (AWGUint16Range, error) {
-	minVal, maxVal, off, err := parseAWGRangeString(s, math.MaxUint16)
+	minVal, maxVal, off, err := parseAWGRangeString(s, 16)
 	if err != nil {
 		return AWGUint16Range{}, err
+	}
+	if minVal > math.MaxUint16 || maxVal > math.MaxUint16 {
+		return AWGUint16Range{}, E.New("range value exceeds uint16 maximum: ", s)
 	}
 	return AWGUint16Range{min: uint16(minVal), max: uint16(maxVal), off: off}, nil
 }
@@ -157,9 +160,12 @@ func NewAWGUint32Range(minVal, maxVal uint32) (AWGUint32Range, error) {
 }
 
 func ParseAWGUint32Range(s string) (AWGUint32Range, error) {
-	minVal, maxVal, off, err := parseAWGRangeString(s, math.MaxUint32)
+	minVal, maxVal, off, err := parseAWGRangeString(s, 32)
 	if err != nil {
 		return AWGUint32Range{}, err
+	}
+	if minVal > math.MaxUint32 || maxVal > math.MaxUint32 {
+		return AWGUint32Range{}, E.New("range value exceeds uint32 maximum: ", s)
 	}
 	return AWGUint32Range{min: uint32(minVal), max: uint32(maxVal), off: off}, nil
 }
@@ -225,7 +231,7 @@ func (r AWGUint32Range) DescribeSchema(builder schema.Builder) (*schema.Node, er
 	})
 }
 
-func parseAWGRangeString(s string, maxBound uint64) (uint64, uint64, bool, error) {
+func parseAWGRangeString(s string, bitSize int) (uint64, uint64, bool, error) {
 	trimmed := strings.TrimSpace(s)
 	if trimmed == "" {
 		return 0, 0, false, E.New("empty range string")
@@ -235,8 +241,8 @@ func parseAWGRangeString(s string, maxBound uint64) (uint64, uint64, bool, error
 	}
 	left, right, hasDash := strings.Cut(trimmed, "-")
 	if !hasDash {
-		v, err := strconv.ParseUint(trimmed, 10, 64)
-		if err != nil || v > maxBound {
+		v, err := strconv.ParseUint(trimmed, 10, bitSize)
+		if err != nil {
 			return 0, 0, false, E.New("invalid range value: ", s)
 		}
 		return v, v, v == 0, nil
@@ -244,12 +250,12 @@ func parseAWGRangeString(s string, maxBound uint64) (uint64, uint64, bool, error
 	if left == "" || right == "" {
 		return 0, 0, false, E.New("invalid range: ", s)
 	}
-	minVal, err := strconv.ParseUint(left, 10, 64)
-	if err != nil || minVal > maxBound {
+	minVal, err := strconv.ParseUint(left, 10, bitSize)
+	if err != nil {
 		return 0, 0, false, E.New("invalid range start: ", s)
 	}
-	maxVal, err := strconv.ParseUint(right, 10, 64)
-	if err != nil || maxVal > maxBound {
+	maxVal, err := strconv.ParseUint(right, 10, bitSize)
+	if err != nil {
 		return 0, 0, false, E.New("invalid range end: ", s)
 	}
 	if minVal > maxVal {

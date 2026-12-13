@@ -41,11 +41,11 @@ Auditing `third_party/wireguard-awg` side-by-side against `amnezia-vpn/amneziawg
 
 ### 1.3 Minimal Diff Summary vs `SagerNet/wireguard-go` (`afd160a056dc`)
 
-Measured directly with `diff -u` against `SagerNet/wireguard-go @ afd160a056dc` (`25` modified existing files: `+1276 / -199` lines total, `8` new `device/awg_*.go` files, `0` removed files):
+Measured directly with `diff -u` against `SagerNet/wireguard-go @ afd160a056dc` (`26` modified existing files: `+1282 / -200` lines total, `8` new `device/awg_*.go` files, `0` removed files):
 - **Module & mechanical import-path renames (`14` files):** `go.mod` (`+6 -6`), `go.sum` (`+8 -8`), and 12 files updating `github.com/sagernet/wireguard-go/...` → `github.com/local/wireguard-awg/...` (`device/endpoint_resolver_test.go +3 -3`, `device/keypair.go +1 -1`, `device/noise-protocol.go +6 -6`, `device/queueconstants_android.go +1 -1`, `device/queueconstants_default.go +1 -1`, `device/sticky_default.go +2 -2`, `device/sticky_linux.go +2 -2`, `device/tun.go +1 -1`, `ipc/uapi_linux.go +1 -1`, `ipc/uapi_windows.go +1 -1`, `tun/offload_linux.go +1 -1`, `tun/tun_linux.go +2 -2`).
 - **License notice (`1` file):** `LICENSE` (`+4 -0` AmneziaVPN notice).
-- **Bind WARP isolation & UDP GSO guard (`3` files):** `conn/bind_std.go` (`+7 -29`), `conn/bind_windows.go` (`+3 -24`), `conn/msgx_darwin.go` (`+0 -5`) — removes unconditional `reservedForEndpoint` / `ClearArray(buf[1:4])` from `conn.Bind` (moved into `device/` gated by `peer.hasReserved`) and adds `gsoSize > 0 && msgLen > 0` in `coalesceMessages`.
-- **AWG 3.1 engine integration (`7` files):** `device/constants.go` (`+1 -0`), `device/device.go` (`+187 -6`), `device/peer.go` (`+128 -8`), `device/receive.go` (`+195 -12`), `device/send.go` (`+245 -49`), `device/timers.go` (`+28 -18`), `device/uapi.go` (`+442 -12`).
+- **Bind WARP isolation, UDP GSO & fwmark bounds (`4` files):** `conn/bind_std.go` (`+7 -29`), `conn/bind_windows.go` (`+3 -24`), `conn/mark_unix.go` (`+7 -2`), `conn/msgx_darwin.go` (`+0 -5`) — removes unconditional `reservedForEndpoint` / `ClearArray(buf[1:4])` from `conn.Bind` (moved into `device/` gated by `peer.hasReserved`), adds `gsoSize > 0 && msgLen > 0` in `coalesceMessages`, and bounds `SetMark` (`mark <= math.MaxInt32`) before `int` conversion.
+- **AWG 3.1 engine integration (`7` files):** `device/constants.go` (`+1 -0`), `device/device.go` (`+187 -6`), `device/peer.go` (`+128 -8`), `device/receive.go` (`+195 -12`), `device/send.go` (`+244 -48`), `device/timers.go` (`+28 -18`), `device/uapi.go` (`+442 -12`).
 - **New AWG implementation & verification files (`8` files in `device/`):** `awg_cps.go`, `awg_header.go`, `awg_range.go`, `awg_test.go`, `awg_unit_test.go`, `awg_crypto_test.go`, `awg_wire_test.go`, `awg_fuzz_test.go`.
 
 ---
