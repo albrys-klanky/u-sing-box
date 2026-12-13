@@ -7,13 +7,7 @@ on:
   pull_request:
     branches:
       - u-main
-  workflow_dispatch:
-    inputs:
-      run_e2e:
-        description: "Run Linux netns E2E matrix (when scripts/e2e-awg-netns.sh is present)"
-        required: false
-        type: boolean
-        default: false
+  workflow_dispatch: {}
 
 permissions:
   contents: read
@@ -56,14 +50,17 @@ jobs:
             echo "has_build_script=$([ -x scripts/build-awg-linux-amd64.sh ] && echo true || echo false)"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Verify upstream WireGuard isolation
+      - name: Verify upstream integrity and WireGuard isolation
         shell: bash
         env:
           HAS_AWG: ${{ steps.detect.outputs.has_awg }}
           HAS_E2E: ${{ steps.detect.outputs.has_e2e }}
         run: |
           set -euo pipefail
-          git diff --exit-code 45705f2fd5aaece9b64ee55802b5ec04e658c6a0 -- transport/wireguard protocol/wireguard
+          go mod verify
+          UPSTREAM_TAG="$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*-u.*')"
+          echo "Checking WireGuard isolation against upstream base tag: ${UPSTREAM_TAG}"
+          git diff --exit-code "${UPSTREAM_TAG}" -- transport/wireguard protocol/wireguard
           if ! go mod edit -json | jq -e '[.Replace[]? | select(.Old.Path == "github.com/sagernet/wireguard-go")] | length == 0' >/dev/null; then
             echo "Forbidden replace directive for github.com/sagernet/wireguard-go found in go.mod" >&2
             exit 1
@@ -82,14 +79,12 @@ jobs:
             fi
           fi
 
-      - name: Vet, unit-test, and build without with_awg
+      - name: Build without with_awg and verify stub
         shell: bash
         run: |
           set -euo pipefail
           TAGS="$(tr -d '\n' < release/DEFAULT_BUILD_TAGS_OTHERS)"
           LDFLAGS="$(tr -d '\n' < release/LDFLAGS)"
-          go vet -tags "${TAGS}" ./cmd/sing-box ./constant/... ./option/...
-          go test -race -count=1 -tags "${TAGS}" -ldflags "${LDFLAGS}" ./constant/... ./option/...
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
             -trimpath \
             -ldflags "${LDFLAGS}" \
@@ -114,11 +109,33 @@ jobs:
           set -euo pipefail
           (
             cd third_party/wireguard-awg
+            go mod verify
             go vet ./...
             go test -race -count=1 ./...
           )
 
-      - name: Vet, race-test, and build u-sing-box (with_awg)
+      - name: Vet and run full root Go test suite
+        shell: bash
+        env:
+          HAS_AWG: ${{ steps.detect.outputs.has_awg }}
+        run: |
+          set -euo pipefail
+          BASE_TAGS="$(tr -d '\n' < release/DEFAULT_BUILD_TAGS_OTHERS)"
+          LDFLAGS="$(tr -d '\n' < release/LDFLAGS)"
+          FULL_TAGS="${BASE_TAGS}"
+          if [ "${HAS_AWG}" = "true" ]; then
+            FULL_TAGS="${BASE_TAGS},with_awg"
+          fi
+          # Upstream daemon/managed_service.go and experimental/libbox/debug.go trigger unsafeptr checks;
+          # run full tree vet with -unsafeptr=false and strict vet on CLI/options and AmneziaWG packages.
+          go vet -unsafeptr=false -tags "${FULL_TAGS}" ./...
+          go vet -tags "${BASE_TAGS}" ./cmd/sing-box ./constant/... ./option/...
+          if [ "${HAS_AWG}" = "true" ]; then
+            go vet -tags "${FULL_TAGS}" ./option/... ./transport/amneziawg/... ./protocol/amneziawg/... ./include/...
+          fi
+          go test -race -exec sudo -count=1 -tags "${FULL_TAGS}" -ldflags "${LDFLAGS}" ./...
+
+      - name: Build and verify u-sing-box (with_awg)
         if: steps.detect.outputs.has_awg == 'true'
         shell: bash
         env:
@@ -127,8 +144,6 @@ jobs:
           set -euo pipefail
           TAGS="$(tr -d '\n' < release/DEFAULT_BUILD_TAGS_OTHERS),with_awg"
           LDFLAGS="$(tr -d '\n' < release/LDFLAGS)"
-          go vet -tags "${TAGS}" ./option/... ./transport/amneziawg/... ./protocol/amneziawg/... ./include/...
-          go test -race -count=1 -tags "${TAGS}" -ldflags "${LDFLAGS}" ./option/... ./transport/amneziawg/... ./protocol/amneziawg/...
           mkdir -p dist
           if [ "${HAS_BUILD_SCRIPT}" = "true" ]; then
             ./scripts/build-awg-linux-amd64.sh ./dist/u-sing-box-linux-amd64
@@ -158,7 +173,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     needs: build-and-unit
-    if: needs.build-and-unit.outputs.has_e2e == 'true' && (github.event_name != 'workflow_dispatch' || inputs.run_e2e == true)
+    # Pre-PR #2 bootstrap guard: u-main does not contain scripts/e2e-awg-netns.sh until PR #2 merges.
+    # Once include/amneziawg.go exists, build-and-unit fails hard if executable scripts/e2e-awg-netns.sh is missing.
+    if: needs.build-and-unit.outputs.has_e2e == 'true'
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
