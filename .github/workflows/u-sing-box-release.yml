@@ -101,8 +101,8 @@ jobs:
           UPSTREAM_TAG: ${{ steps.meta.outputs.upstream_tag }}
         run: |
           set -euo pipefail
-          if [ ! -f include/amneziawg.go ] || [ ! -d third_party/wireguard-awg ] || [ ! -x scripts/build-awg-linux-amd64.sh ]; then
-            echo "AmneziaWG packages or executable scripts/build-awg-linux-amd64.sh are not present on this commit yet; merge feat/amneziawg-3.1 into u-main before releasing." >&2
+          if [ ! -f include/awg.go ] || [ ! -d third_party/wireguard-awg ] || [ ! -x scripts/build-awg-linux-amd64.sh ]; then
+            echo "AWG (AmneziaWG) packages or executable scripts/build-awg-linux-amd64.sh are not present on this commit yet; merge feat/amneziawg-3.1 into u-main before releasing." >&2
             exit 1
           fi
           git diff --exit-code "${UPSTREAM_TAG}" -- transport/wireguard protocol/wireguard
@@ -131,8 +131,8 @@ jobs:
           )
           TAGS="$(tr -d '\n' < release/DEFAULT_BUILD_TAGS_OTHERS),with_awg"
           LDFLAGS="$(tr -d '\n' < release/LDFLAGS)"
-          go vet -tags "${TAGS}" ./option/... ./transport/amneziawg/... ./protocol/amneziawg/... ./include/...
-          go test -race -count=1 -tags "${TAGS}" -ldflags "${LDFLAGS}" ./option/... ./transport/amneziawg/... ./protocol/amneziawg/...
+          go vet -tags "${TAGS}" ./option/... ./transport/awg/... ./protocol/awg/... ./include/...
+          go test -race -count=1 -tags "${TAGS}" -ldflags "${LDFLAGS}" ./option/... ./transport/awg/... ./protocol/awg/...
 
   build:
     name: Build & Attest (linux/amd64)
