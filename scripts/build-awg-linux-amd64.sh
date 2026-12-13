@@ -12,6 +12,7 @@ esac
 
 TAGS="$(tr -d '\n' < "${REPO_ROOT}/release/DEFAULT_BUILD_TAGS_OTHERS"),with_awg"
 BASE_LDFLAGS="$(tr -d '\n' < "${REPO_ROOT}/release/LDFLAGS")"
+# Deprecated fallback: SING_BOX_AWG_VERSION is kept for pre-rename callers; prefer U_SING_BOX_VERSION.
 VERSION="${U_SING_BOX_VERSION:-${SING_BOX_AWG_VERSION:-1.14.9-u-sing-box}}"
 
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go -C "${REPO_ROOT}" build \
