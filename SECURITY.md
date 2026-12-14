@@ -10,7 +10,7 @@ Please report vulnerabilities privately using GitHub **Private Vulnerability Rep
 
 - **In scope (`u-sing-box` additions):**
   - Native `"awg"` (AmneziaWG) endpoint packages (`option/awg.go`, `transport/awg/`, `protocol/awg/`, `include/awg*.go`)
-  - Isolated AmneziaWG 3.1 engine (`third_party/wireguard-awg`)
+  - Isolated AmneziaWG 3.1 engine (`github.com/albrys-klanky/u-wireguard-go`)
   - `u-sing-box` build, release, and CI workflows/scripts
 - **Upstream `SagerNet/sing-box`:**
   - Vulnerabilities in unmodified upstream `SagerNet/sing-box` components (including unmodified `transport/wireguard/` and `protocol/wireguard/`) are tracked against upstream releases and should be coordinated with `SagerNet/sing-box` once assessed.

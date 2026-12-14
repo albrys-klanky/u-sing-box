@@ -9,8 +9,8 @@ import (
 	"os"
 	"sync"
 
-	"github.com/local/wireguard-awg/device"
-	wgTun "github.com/local/wireguard-awg/tun"
+	"github.com/albrys-klanky/u-wireguard-go/device"
+	wgTun "github.com/albrys-klanky/u-wireguard-go/tun"
 	"github.com/sagernet/gvisor/pkg/buffer"
 	"github.com/sagernet/gvisor/pkg/tcpip"
 	"github.com/sagernet/gvisor/pkg/tcpip/adapters/gonet"

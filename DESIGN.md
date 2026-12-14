@@ -15,34 +15,34 @@
   - Tag: `v3.1.20261116`
   - Commit SHA: `08fe3d33bbb116be09a6183d02609311b8b0c9e8`
 - **Engine Provenance & Verification:**
-  - The engine under `./third_party/wireguard-awg` (`module github.com/local/wireguard-awg`) is a focused fork of `SagerNet/wireguard-go @ afd160a056dc` extended with full AmneziaWG 1.0 / 1.5 / 2.0 / 3.0 / 3.1 protocol support and cross-checked directly against both the public AmneziaWG documentation (`https://docs.amnezia.org/documentation/amnezia-wg/`) and `amnezia-vpn/amneziawg-go` `v3.1.20261116`.
+  - The AWG 3.1 engine lives in a dedicated fork repository [`albrys-klanky/u-wireguard-go`](https://github.com/albrys-klanky/u-wireguard-go) (`module github.com/albrys-klanky/u-wireguard-go`, pinned in `go.mod` at `v0.0.8-0.20261214164431-c850776d190d` / `c850776d190df8ec0da121e146faaa3aeaabd935`), forked from `SagerNet/wireguard-go @ afd160a056dc`, extended with full AmneziaWG 1.0 / 1.5 / 2.0 / 3.0 / 3.1 protocol support, and cross-checked directly against both the public AmneziaWG documentation (`https://docs.amnezia.org/documentation/amnezia-wg/`) and `amnezia-vpn/amneziawg-go` `v3.1.20261116`.
   - Zero unauthorized third-party `sing-box` forks are copied or imported.
   - Automated black-box interop testing (`scripts/e2e-awg-interop.sh`) runs on every CI build against pinned `amnezia-vpn/amneziawg-go @ v3.1.20261116` (`08fe3d33bbb116be09a6183d02609311b8b0c9e8`).
 
 ### Isolation & Licensing Guarantees
 
-- `go.mod` **never** uses `replace github.com/sagernet/wireguard-go => ...`.
+- `go.mod` **never** uses `replace github.com/sagernet/wireguard-go => ...` (and contains zero `replace` directives for `github.com/albrys-klanky/u-wireguard-go`).
 - `transport/wireguard/` and `protocol/wireguard/` remain **byte-for-byte untouched** (`git diff v1.14.9 -- transport/wireguard protocol/wireguard` is empty) and continue importing `github.com/sagernet/wireguard-go`.
 - The new endpoint (`"type": "awg"`) lives in isolated packages (`constant/`, `option/`, `transport/awg/`, `protocol/awg/`, `include/`) guarded by `-tags with_awg` (with an explicit `!with_awg` error stub).
 - To respect `sing-box`'s GPLv3 license and upstream naming restriction, the build script outputs a distinctly named binary (`sing-box-awg`) with a fork-tagged `constant.Version` (`1.14.9-awg3.1-fork`).
 
 ### 1.1 Architecture & Package Responsibilities
 
-1. **`third_party/wireguard-awg` (`github.com/local/wireguard-awg`):** Low-level cryptographic and wire-protocol engine forked from `SagerNet/wireguard-go @ afd160a056dc`. Owns Noise_IKpsk2 handshakes, ChaCha20-Poly1305 AEAD transport crypto, replay window, WireGuard timers/roaming, SagerNet headroom/resolver extensions (`conn.Bind` with `offset`, `SetEndpointResolverFunc`, `InputPacket`), AmneziaWG 1.0–3.1 wire obfuscation, and `device/`-isolated WARP `reserved` handling.
+1. **`github.com/albrys-klanky/u-wireguard-go` (`albrys-klanky/u-wireguard-go`):** Standalone low-level cryptographic and wire-protocol engine forked from `SagerNet/wireguard-go @ afd160a056dc`. Owns Noise_IKpsk2 handshakes, ChaCha20-Poly1305 AEAD transport crypto, replay window, WireGuard timers/roaming, SagerNet headroom/resolver extensions (`conn.Bind` with `offset`, `SetEndpointResolverFunc`, `InputPacket`), AmneziaWG 1.0–3.1 wire obfuscation, and `device/`-isolated WARP `reserved` handling.
 2. **`transport/awg` (`package awg`, `-tags with_awg`):** Transport adapter layer translating `transport/awg.EndpointOptions` into `IpcSet` UAPI configuration, enforcing load-time option validation (`Validate`), computing automatic MTU (`max(1280, 1408 - S4)`), managing gVisor and kernel TUN adapters (`device*.go`, `port.go`, `endpoint.go`), and bridging `conn.Bind` / `detour` sockets (`client_bind.go`).
 3. **`protocol/awg` (`package awg`, `-tags with_awg`):** Top-level `sing-box` endpoint adapter (`adapter.Inbound`, `adapter.Outbound`, `adapter.InterfaceUpdateListener`). Parses `option.AWGEndpointOptions`, integrates with `dnsRouter`, manages start/post-start/close lifecycle (`detour` dependency order), routes inbound/outbound TCP and UDP flows through `route.rules`, and stays completely isolated from `protocol/wireguard/`.
 
 ### 1.2 Protocol Audit vs `amnezia-vpn/amneziawg-go` (`v3.1.20261116`)
 
-Auditing `third_party/wireguard-awg` side-by-side against `amnezia-vpn/amneziawg-go` `v3.1.20261116` (`08fe3d33bbb116be09a6183d02609311b8b0c9e8`) verified wire compatibility across:
+Auditing `albrys-klanky/u-wireguard-go` side-by-side against `amnezia-vpn/amneziawg-go` `v3.1.20261116` (`08fe3d33bbb116be09a6183d02609311b8b0c9e8`) verified wire compatibility across:
 - `S1`–`S4` random prefixes, single and `min-max` `H1`–`H4` ranges, `Jc`/`Jmin`/`Jmax`, CPS tags `I1`–`I5` (`<b 0x...>`, `<t>`, `<r N>`, `<rc N>`, `<rd N>`), ChaCha20 HPK header encryption (`NewUnauthenticatedCipher(key[:], prefix[:12])` over 148B/92B/64B/16B headers), `ContentPaddingAddition`, `RandomTrailers`, `DisableCookies`, custom timer UAPI keys, and ranged `persistent_keepalive_interval`.
 - **Parity fixes applied during audit:** single-latch `maxHandshakeAttempts` per initiation sequence (`peer.go`, `timers.go`), inbound `peer.udpWindow` update (`receive.go`), dynamic `s4` buffer realignment in `RoutineEncryption` plus empty-slice safety in `processOutboundContainer` (`send.go`), and `strconv.ParseBool` (`1`/`0`/`true`/`false`) in `uapi.go`.
 - **Intentional robustness enhancements retained:** (1) `DeterminePacketTypeAndPadding` checks `indexTable` + `H4` before misclassifying transport packets when `RandomTrailers=true` and `S_i != S4` with wide `H1`–`H3` ranges; (2) `I1`–`I5`, `J1`–`Jc`, and Handshake Initiation datagrams are transmitted individually so Linux UDP GSO (`coalesceMessages`) never merges pre-handshake burst packets.
 
 ### 1.3 Minimal Diff Summary vs `SagerNet/wireguard-go` (`afd160a056dc`)
 
-Measured directly with `diff -u` against `SagerNet/wireguard-go @ afd160a056dc` (`26` modified existing files: `+1282 / -200` lines total, `8` new `device/awg_*.go` files, `0` removed files):
-- **Module & mechanical import-path renames (`14` files):** `go.mod` (`+6 -6`), `go.sum` (`+8 -8`), and 12 files updating `github.com/sagernet/wireguard-go/...` → `github.com/local/wireguard-awg/...` (`device/endpoint_resolver_test.go +3 -3`, `device/keypair.go +1 -1`, `device/noise-protocol.go +6 -6`, `device/queueconstants_android.go +1 -1`, `device/queueconstants_default.go +1 -1`, `device/sticky_default.go +2 -2`, `device/sticky_linux.go +2 -2`, `device/tun.go +1 -1`, `ipc/uapi_linux.go +1 -1`, `ipc/uapi_windows.go +1 -1`, `tun/offload_linux.go +1 -1`, `tun/tun_linux.go +2 -2`).
+Measured directly on [`albrys-klanky/u-wireguard-go`](https://github.com/albrys-klanky/u-wireguard-go/pull/5) against `SagerNet/wireguard-go @ afd160a056dc` (`26` modified existing files: `+1282 / -200` lines total, `8` new `device/awg_*.go` files + `README.md`, `0` removed files):
+- **Module & mechanical import-path renames (`14` files):** `go.mod` (`+6 -6`), `go.sum` (`+8 -8`), and 12 files updating `github.com/sagernet/wireguard-go/...` → `github.com/albrys-klanky/u-wireguard-go/...` (`device/endpoint_resolver_test.go +3 -3`, `device/keypair.go +1 -1`, `device/noise-protocol.go +6 -6`, `device/queueconstants_android.go +1 -1`, `device/queueconstants_default.go +1 -1`, `device/sticky_default.go +2 -2`, `device/sticky_linux.go +2 -2`, `device/tun.go +1 -1`, `ipc/uapi_linux.go +1 -1`, `ipc/uapi_windows.go +1 -1`, `tun/offload_linux.go +1 -1`, `tun/tun_linux.go +2 -2`).
 - **License notice (`1` file):** `LICENSE` (`+4 -0` AmneziaVPN notice).
 - **Bind WARP isolation, UDP GSO & fwmark bounds (`4` files):** `conn/bind_std.go` (`+7 -29`), `conn/bind_windows.go` (`+3 -24`), `conn/mark_unix.go` (`+7 -2`), `conn/msgx_darwin.go` (`+0 -5`) — removes unconditional `reservedForEndpoint` / `ClearArray(buf[1:4])` from `conn.Bind` (moved into `device/` gated by `peer.hasReserved`), adds `gsoSize > 0 && msgLen > 0` in `coalesceMessages`, and bounds `SetMark` (`mark <= math.MaxInt32`) before `int` conversion.
 - **AWG 3.1 engine integration (`7` files):** `device/constants.go` (`+1 -0`), `device/device.go` (`+187 -6`), `device/peer.go` (`+128 -8`), `device/receive.go` (`+195 -12`), `device/send.go` (`+244 -48`), `device/timers.go` (`+28 -18`), `device/uapi.go` (`+442 -12`).
@@ -272,5 +272,5 @@ Because `awg` is intentionally isolated from upstream `wireguard` (so `git diff 
 - `transport/wireguard/*` (10 files: `client_bind.go`, `device*.go`, `endpoint*.go`, `port.go`) ↔ `transport/awg/*`
 - `protocol/wireguard/endpoint.go` ↔ `protocol/awg/endpoint.go` (adapter lifecycle, DNS routing, TUN setup)
 - `include/wireguard*.go` ↔ `include/awg*.go` (`with_wireguard` vs `with_awg` build-tag registration & stub)
-- `SagerNet/wireguard-go` (pin in root `go.mod`) ↔ `third_party/wireguard-awg` (`conn/`, `device/`, `ipc/`, `tun/` 3-way merge)
+- `SagerNet/wireguard-go` (pin in root `go.mod`) ↔ [`albrys-klanky/u-wireguard-go`](https://github.com/albrys-klanky/u-wireguard-go) (`conn/`, `device/`, `ipc/`, `tun/` 3-way merge)
 

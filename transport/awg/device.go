@@ -5,8 +5,8 @@ import (
 	"net/netip"
 	"time"
 
-	"github.com/local/wireguard-awg/device"
-	wgTun "github.com/local/wireguard-awg/tun"
+	"github.com/albrys-klanky/u-wireguard-go/device"
+	wgTun "github.com/albrys-klanky/u-wireguard-go/tun"
 	"github.com/sagernet/sing-tun"
 	"github.com/sagernet/sing/common/control"
 	"github.com/sagernet/sing/common/logger"

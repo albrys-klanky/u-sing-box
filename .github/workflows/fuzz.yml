@@ -27,21 +27,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: FuzzAWGParseCPS
-            module: third_party/wireguard-awg
-            pkg: ./device
-            target: FuzzAWGParseCPS
-            tags: ""
-          - name: FuzzAWGParseUintRange
-            module: third_party/wireguard-awg
-            pkg: ./device
-            target: FuzzAWGParseUintRange
-            tags: ""
-          - name: FuzzAWGReceiveAndDemux
-            module: third_party/wireguard-awg
-            pkg: ./device
-            target: FuzzAWGReceiveAndDemux
-            tags: ""
           - name: FuzzValidateCPSSyntax
             module: .
             pkg: ./transport/awg
@@ -99,7 +84,6 @@ jobs:
         with:
           name: fuzz-corpus-${{ matrix.target }}
           path: |
-            third_party/wireguard-awg/device/testdata/fuzz
             transport/awg/testdata/fuzz
             option/testdata/fuzz
           if-no-files-found: ignore

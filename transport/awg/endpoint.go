@@ -12,8 +12,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/local/wireguard-awg/conn"
-	"github.com/local/wireguard-awg/device"
+	"github.com/albrys-klanky/u-wireguard-go/conn"
+	"github.com/albrys-klanky/u-wireguard-go/device"
 	"github.com/sagernet/sing-box/common/dialer"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-box/service/powerreport"
