@@ -45,7 +45,6 @@ jobs:
           set -euo pipefail
           {
             echo "has_awg=$([ -f include/awg.go ] && echo true || echo false)"
-            echo "has_awg_mod=$([ -d third_party/wireguard-awg ] && echo true || echo false)"
             echo "has_e2e=$([ -x scripts/e2e-awg-netns.sh ] && [ -x scripts/e2e-awg-interop.sh ] && echo true || echo false)"
             echo "has_build_script=$([ -x scripts/build-awg-linux-amd64.sh ] && echo true || echo false)"
           } >> "$GITHUB_OUTPUT"
@@ -61,8 +60,8 @@ jobs:
           UPSTREAM_TAG="$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*-u.*')"
           echo "Checking WireGuard isolation against upstream base tag: ${UPSTREAM_TAG}"
           git diff --exit-code "${UPSTREAM_TAG}" -- transport/wireguard protocol/wireguard
-          if ! go mod edit -json | jq -e '[.Replace[]? | select(.Old.Path == "github.com/sagernet/wireguard-go")] | length == 0' >/dev/null; then
-            echo "Forbidden replace directive for github.com/sagernet/wireguard-go found in go.mod" >&2
+          if ! go mod edit -json | jq -e '[.Replace[]? | select(.Old.Path == "github.com/sagernet/wireguard-go" or .Old.Path == "github.com/albrys-klanky/u-wireguard-go")] | length == 0' >/dev/null; then
+            echo "Forbidden replace directive for wireguard-go/u-wireguard-go found in go.mod" >&2
             exit 1
           fi
           if [ "${HAS_AWG}" = "true" ]; then
@@ -70,11 +69,27 @@ jobs:
               echo "AWG is present (include/awg.go) but executable scripts/e2e-awg-netns.sh or scripts/e2e-awg-interop.sh is missing" >&2
               exit 1
             fi
+            if ! go mod edit -json | jq -e '[.Require[]? | select(.Path == "github.com/albrys-klanky/u-wireguard-go")] | length == 1' >/dev/null; then
+              echo "go.mod must directly require github.com/albrys-klanky/u-wireguard-go" >&2
+              exit 1
+            fi
             TAGS="$(tr -d '\n' < release/DEFAULT_BUILD_TAGS_OTHERS),with_awg"
             DEPS="$(go list -tags "${TAGS}" -deps ./protocol/wireguard)"
             grep -q '^github\.com/sagernet/wireguard-go' <<< "$DEPS"
-            if grep -q 'wireguard-awg' <<< "$DEPS"; then
-              echo "protocol/wireguard unexpectedly depends on wireguard-awg" >&2
+            if grep -qE '(u-wireguard-go|wireguard-awg)' <<< "$DEPS"; then
+              echo "protocol/wireguard unexpectedly depends on u-wireguard-go or wireguard-awg" >&2
+              exit 1
+            fi
+            AWG_DEPS="$(go list -tags "${TAGS}" -deps ./protocol/awg)"
+            grep -q '^github\.com/albrys-klanky/u-wireguard-go' <<< "$AWG_DEPS"
+            if grep -q '^github\.com/sagernet/wireguard-go' <<< "$AWG_DEPS"; then
+              echo "protocol/awg unexpectedly depends on github.com/sagernet/wireguard-go" >&2
+              exit 1
+            fi
+            NO_AWG_TAGS="$(tr -d '\n' < release/DEFAULT_BUILD_TAGS_OTHERS)"
+            NO_AWG_DEPS="$(go list -tags "${NO_AWG_TAGS}" -deps ./cmd/sing-box)"
+            if grep -qE '(u-wireguard-go|wireguard-awg)' <<< "$NO_AWG_DEPS"; then
+              echo "!with_awg build unexpectedly pulls u-wireguard-go or wireguard-awg" >&2
               exit 1
             fi
           fi
@@ -102,18 +117,6 @@ jobs:
             grep -q "is not included in this build" <<< "$OUT"
             grep -q "with_awg" <<< "$OUT"
           fi
-
-      - name: Vet and race-test third_party/wireguard-awg
-        if: steps.detect.outputs.has_awg_mod == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          (
-            cd third_party/wireguard-awg
-            go mod verify
-            go vet ./...
-            go test -race -count=1 ./...
-          )
 
       - name: Vet and run full root Go test suite
         shell: bash

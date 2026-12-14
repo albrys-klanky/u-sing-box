@@ -245,6 +245,83 @@ def cmd_udp_check(args):
     print(f"UDP_OK count={received} size={args.size}")
 
 
+def cmd_udp_probe(args):
+    sizes = [int(x.strip()) for x in args.sizes.split(",") if x.strip()]
+    if not sizes:
+        raise ValueError("--sizes must contain at least one positive integer")
+    timeout = args.timeout
+    ctrl_sock = None
+    relay_addr = None
+    if args.socks:
+        sh, sp = args.socks.rsplit(":", 1)
+        ctrl_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        ctrl_sock.settimeout(timeout)
+        ctrl_sock.connect((sh, int(sp)))
+        ctrl_sock.sendall(b"\x05\x01\x00")
+        if ctrl_sock.recv(2) != b"\x05\x00":
+            raise RuntimeError("SOCKS5 UDP auth failed")
+        ctrl_sock.sendall(b"\x05\x03\x00\x01\x00\x00\x00\x00\x00\x00")
+        hdr = recv_exact(ctrl_sock, 4)
+        if hdr[1] != 0:
+            raise RuntimeError(f"SOCKS5 UDP associate failed code={hdr[1]}")
+        atyp = hdr[3]
+        if atyp == 1:
+            bnd_ip = socket.inet_ntoa(recv_exact(ctrl_sock, 4))
+        elif atyp == 4:
+            bnd_ip = socket.inet_ntop(socket.AF_INET6, recv_exact(ctrl_sock, 16))
+        else:
+            ln = recv_exact(ctrl_sock, 1)[0]
+            bnd_ip = recv_exact(ctrl_sock, ln).decode()
+        bnd_port = struct.unpack("!H", recv_exact(ctrl_sock, 2))[0]
+        if bnd_ip in ("0.0.0.0", "::"):
+            bnd_ip = sh
+        relay_addr = (bnd_ip, bnd_port)
+
+    udp_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    udp_sock.settimeout(1.5)
+    if args.src_ip:
+        udp_sock.bind((args.src_ip, args.src_port))
+
+    dst_ip_bytes = socket.inet_aton(args.dst_ip)
+    dst_port_bytes = struct.pack("!H", args.dst_port)
+    socks_hdr = b"\x00\x00\x00\x01" + dst_ip_bytes + dst_port_bytes
+
+    sent = 0
+    for idx, sz in enumerate(sizes):
+        for seq in range(args.count):
+            tag = struct.pack("!II", idx, seq)
+            fill = os.urandom(max(0, sz - len(tag)))
+            body = (tag + fill)[:sz]
+            pkt = (socks_hdr + body) if relay_addr else body
+            target = relay_addr if relay_addr else (args.dst_ip, args.dst_port)
+
+            deadline = time.monotonic() + (timeout if sent == 0 else 4.0)
+            ok = False
+            while time.monotonic() < deadline:
+                udp_sock.sendto(pkt, target)
+                try:
+                    resp, _ = udp_sock.recvfrom(65535)
+                    if relay_addr:
+                        if len(resp) < 10 or resp[3] != 1:
+                            continue
+                        resp_payload = resp[10:]
+                    else:
+                        resp_payload = resp
+                    if resp_payload == body:
+                        ok = True
+                        break
+                except socket.timeout:
+                    continue
+            if not ok:
+                raise TimeoutError(f"UDP probe echo timeout at size={sz} seq={seq}/{args.count}")
+            sent += 1
+
+    udp_sock.close()
+    if ctrl_sock:
+        ctrl_sock.close()
+    print(f"UDP_PROBE_OK sent={sent}")
+
+
 def _parse_h_range(spec: str) -> tuple[int, int] | None:
     if not spec:
         return None
@@ -309,18 +386,18 @@ def _read_wire_type(payload: bytes, pad: int, hpk_bytes: bytes | None) -> tuple[
     return raw_u32, unmasked_u32
 
 
-def cmd_verify_pcap(args):
-    with open(args.pcap, "rb") as f:
+def _parse_udp_pcap(pcap_path: str, port: int) -> list[tuple[int, int, bytes]]:
+    with open(pcap_path, "rb") as f:
         data = f.read()
     if len(data) < 24:
-        raise AssertionError(f"pcap too small: {len(data)} bytes")
+        raise AssertionError(f"pcap too small ({pcap_path}): {len(data)} bytes")
     magic = data[:4]
     if magic in (b"\xd4\xc3\xb2\xa1", b"\x4d\x3c\xb2\xa1"):
         endian = "<"
     elif magic in (b"\xa1\xb2\xc3\xd4", b"\xa1\xb2\x3c\x4d"):
         endian = ">"
     else:
-        raise AssertionError(f"unexpected pcap magic: {magic.hex()}")
+        raise AssertionError(f"unexpected pcap magic ({pcap_path}): {magic.hex()}")
 
     linktype = struct.unpack(endian + "I", data[20:24])[0]
     if linktype == 1:
@@ -328,7 +405,7 @@ def cmd_verify_pcap(args):
     elif linktype == 113:
         l2_len = 16
     else:
-        raise AssertionError(f"unsupported pcap linktype: {linktype}")
+        raise AssertionError(f"unsupported pcap linktype ({pcap_path}): {linktype}")
 
     off = 24
     udp_payloads = []
@@ -346,13 +423,20 @@ def cmd_verify_pcap(args):
         if ip[9] != 17 or len(ip) < ihl + 8:
             continue
         sport, dport, ulen = struct.unpack("!HHH", ip[ihl : ihl + 6])
-        if args.port and (sport != args.port and dport != args.port):
+        if ulen < 8 or len(ip) < ihl + ulen:
+            continue
+        if port and (sport != port and dport != port):
             continue
         payload = ip[ihl + 8 : ihl + ulen]
         udp_payloads.append((sport, dport, payload))
 
     if not udp_payloads:
-        raise AssertionError("no UDP packets captured in pcap")
+        raise AssertionError(f"no UDP packets captured in {pcap_path} for port {port}")
+    return udp_payloads
+
+
+def cmd_verify_pcap(args):
+    udp_payloads = _parse_udp_pcap(args.pcap, args.port)
 
     hpk_bytes: bytes | None = None
     if args.hpk:
@@ -474,6 +558,317 @@ def cmd_verify_pcap(args):
     )
 
 
+def _parse_cps_spec(spec_str: str) -> tuple[int, bytes, str]:
+    parts = spec_str.split(":", 2)
+    if len(parts) != 3:
+        raise ValueError(f"invalid --cps-specs {spec_str!r}, expected <len>:<hex_prefix>:<mode>")
+    length = int(parts[0])
+    hex_prefix = bytes.fromhex(parts[1]) if parts[1] else b""
+    mode = parts[2]
+    if mode not in ("b", "prefix_b", "prefix_bt", "rc", "rd"):
+        raise ValueError(f"unsupported CPS mode {mode!r} in {spec_str!r}")
+    return length, hex_prefix, mode
+
+
+def _matches_cps_spec(spec: tuple[int, bytes, str], payload: bytes, now_ts: int) -> bool:
+    exp_len, prefix, mode = spec
+    if len(payload) != exp_len:
+        return False
+    if prefix and not payload.startswith(prefix):
+        return False
+    if mode == "b":
+        return payload == prefix
+    if mode == "prefix_bt":
+        off = len(prefix)
+        if len(payload) < off + 4:
+            return False
+        ts = struct.unpack(">I", payload[off : off + 4])[0]
+        return abs(now_ts - ts) <= 120
+    if mode == "rc":
+        return all((65 <= b <= 90) or (97 <= b <= 122) for b in payload)
+    if mode == "rd":
+        return all(48 <= b <= 57 for b in payload)
+    return True
+
+
+def _unmask_transport_hdr(payload: bytes, pad: int, hpk_bytes: bytes | None) -> bytes:
+    if not hpk_bytes:
+        return payload[pad : pad + 16]
+    ks = _chacha20_block(hpk_bytes, 0, payload[:12])
+    return bytes(payload[pad + i] ^ ks[i] for i in range(16))
+
+
+def _analyze_pcap_for_compare(
+    label: str,
+    pcap_path: str,
+    srv_port: int,
+    s1: int,
+    s2: int,
+    s3: int,
+    s4: int,
+    h1_r: tuple[int, int],
+    h2_r: tuple[int, int],
+    h3_r: tuple[int, int],
+    h4_r: tuple[int, int],
+    jc: int,
+    jmin: int,
+    jmax: int,
+    hpk_bytes: bytes | None,
+    cps_specs: list[tuple[int, bytes, str]],
+    random_trailers: bool,
+) -> dict:
+    udp_payloads = _parse_udp_pcap(pcap_path, srv_port)
+    now_ts = int(time.time())
+    obfuscated = (
+        s1 > 0
+        or s2 > 0
+        or s3 > 0
+        or s4 > 0
+        or hpk_bytes is not None
+        or h1_r != (1, 1)
+        or h2_r != (2, 2)
+        or h3_r != (3, 3)
+        or h4_r != (4, 4)
+        or jc > 0
+        or len(cps_specs) > 0
+        or random_trailers
+    )
+    min_hpk_pad = 12 if hpk_bytes else 0
+
+    def is_init(sport: int, dport: int, p: bytes) -> bool:
+        if dport != srv_port or s1 < min_hpk_pad:
+            return False
+        if len(p) < s1 + 148 or (not random_trailers and len(p) != s1 + 148):
+            return False
+        raw_u, dec_u = _read_wire_type(p, s1, hpk_bytes)
+        if not (h1_r[0] <= dec_u <= h1_r[1]):
+            return False
+        if hpk_bytes and (raw_u == dec_u or raw_u in (1, 2, 3, 4)):
+            raise AssertionError(f"[{label}] Init header was not HPK-masked: raw={raw_u} dec={dec_u}")
+        return True
+
+    def is_resp(sport: int, dport: int, p: bytes) -> bool:
+        if sport != srv_port or s2 < min_hpk_pad:
+            return False
+        if len(p) < s2 + 92 or (not random_trailers and len(p) != s2 + 92):
+            return False
+        raw_u, dec_u = _read_wire_type(p, s2, hpk_bytes)
+        if not (h2_r[0] <= dec_u <= h2_r[1]):
+            return False
+        if hpk_bytes and (raw_u == dec_u or raw_u in (1, 2, 3, 4)):
+            raise AssertionError(f"[{label}] Response header was not HPK-masked: raw={raw_u} dec={dec_u}")
+        return True
+
+    def is_cookie(sport: int, dport: int, p: bytes) -> bool:
+        if s3 < min_hpk_pad or len(p) < s3 + 64 or (not random_trailers and len(p) != s3 + 64):
+            return False
+        raw_u, dec_u = _read_wire_type(p, s3, hpk_bytes)
+        if not (h3_r[0] <= dec_u <= h3_r[1]):
+            return False
+        if hpk_bytes and (raw_u == dec_u or raw_u in (1, 2, 3, 4)):
+            raise AssertionError(f"[{label}] Cookie header was not HPK-masked: raw={raw_u} dec={dec_u}")
+        return True
+
+    def is_transport(p: bytes) -> tuple[bool, int | None]:
+        if s4 < min_hpk_pad or len(p) < s4 + 32:
+            return False, None
+        raw_u, dec_u = _read_wire_type(p, s4, hpk_bytes)
+        if not (h4_r[0] <= dec_u <= h4_r[1]):
+            return False, None
+        if hpk_bytes and (raw_u == dec_u or raw_u in (1, 2, 3, 4)):
+            raise AssertionError(f"[{label}] Transport header was not HPK-masked: raw={raw_u} dec={dec_u}")
+        return True, dec_u
+
+    first_init_idx = None
+    for idx, (sp, dp, p) in enumerate(udp_payloads):
+        if is_init(sp, dp, p):
+            first_init_idx = idx
+            break
+    if first_init_idx is None:
+        raise AssertionError(f"[{label}] no Handshake Initiation found in {pcap_path}")
+
+    pre_consumed: set[int] = set()
+    pre_c2s_indices = [i for i in range(first_init_idx) if udp_payloads[i][1] == srv_port]
+    pos = 0
+    if cps_specs:
+        if len(pre_c2s_indices) < len(cps_specs):
+            raise AssertionError(
+                f"[{label}] expected {len(cps_specs)} pre-handshake CPS packets before Initiation, got {len(pre_c2s_indices)}"
+            )
+        for spec_idx, spec in enumerate(cps_specs):
+            pkt_idx = pre_c2s_indices[pos]
+            payload = udp_payloads[pkt_idx][2]
+            if not _matches_cps_spec(spec, payload, now_ts):
+                raise AssertionError(
+                    f"[{label}] pre-handshake CPS I{spec_idx + 1} mismatch: spec={spec} len={len(payload)} hex={payload[:16].hex()}"
+                )
+            pre_consumed.add(pkt_idx)
+            pos += 1
+
+    first_junk_count = 0
+    for pkt_idx in pre_c2s_indices[pos:]:
+        plen = len(udp_payloads[pkt_idx][2])
+        if jc == 0 or plen < jmin or plen > jmax:
+            raise AssertionError(f"[{label}] unexpected non-junk pre-handshake packet len={plen} (jc={jc} [{jmin},{jmax}])")
+        pre_consumed.add(pkt_idx)
+        first_junk_count += 1
+    if first_junk_count != jc:
+        raise AssertionError(f"[{label}] expected exact jc={jc} junk packets before first Initiation, got {first_junk_count}")
+
+    # Allow an optional retransmission CPS/junk sequence after first_init_idx if handshake retried.
+    init_sizes: list[int] = []
+    resp_sizes: list[int] = []
+    cookie_sizes: list[int] = []
+    data_transport_sizes: list[int] = []
+    all_transport_sizes: list[int] = []
+    distinct_h4: set[int] = set()
+    counters_c2s: list[int] = []
+    counters_s2c: list[int] = []
+    all_sizes: list[int] = []
+
+    i = first_init_idx
+    while i < len(udp_payloads):
+        if i in pre_consumed:
+            i += 1
+            continue
+        sp, dp, p = udp_payloads[i]
+        all_sizes.append(len(p))
+
+        if obfuscated:
+            if len(p) == 148 and struct.unpack("<I", p[:4])[0] == 1:
+                raise AssertionError(f"[{label}] observed un-obfuscated WG Initiation (148B type=1)")
+            if len(p) == 92 and struct.unpack("<I", p[:4])[0] == 2:
+                raise AssertionError(f"[{label}] observed un-obfuscated WG Response (92B type=2)")
+            if len(p) >= 32 and struct.unpack("<I", p[:4])[0] == 4 and (s4 > 0 or hpk_bytes is not None or not h4_r[0] <= 4 <= h4_r[1]):
+                raise AssertionError(f"[{label}] observed un-obfuscated WG Transport header (type=4)")
+
+        if is_init(sp, dp, p):
+            init_sizes.append(len(p))
+            i += 1
+            continue
+        if is_resp(sp, dp, p):
+            resp_sizes.append(len(p))
+            i += 1
+            continue
+        if is_cookie(sp, dp, p):
+            cookie_sizes.append(len(p))
+            i += 1
+            continue
+        is_tr, dec_h4 = is_transport(p)
+        if is_tr:
+            assert dec_h4 is not None
+            hdr = _unmask_transport_hdr(p, s4, hpk_bytes)
+            receiver_idx = struct.unpack("<I", hdr[4:8])[0]
+            counter = struct.unpack("<Q", hdr[8:16])[0]
+            if receiver_idx == 0:
+                raise AssertionError(f"[{label}] transport packet has zero receiver index")
+            if dp == srv_port:
+                counters_c2s.append(counter)
+            else:
+                counters_s2c.append(counter)
+            distinct_h4.add(dec_h4)
+            all_transport_sizes.append(len(p))
+            if random_trailers or len(p) >= s4 + 32 + 92:
+                data_transport_sizes.append(len(p))
+            i += 1
+            continue
+
+        # Check if this belongs to a handshake retransmission burst (CPS + Jc) before another Initiation.
+        if dp == srv_port and cps_specs and any(_matches_cps_spec(sp_cps, p, now_ts) for sp_cps in cps_specs):
+            i += 1
+            continue
+        if dp == srv_port and jc > 0 and jmin <= len(p) <= jmax:
+            i += 1
+            continue
+        raise AssertionError(f"[{label}] unclassified UDP packet idx={i} sport={sp} dport={dp} len={len(p)} hex={p[:24].hex()}")
+
+    for dir_name, counters in (("c2s", counters_c2s), ("s2c", counters_s2c)):
+        if len(counters) < 25:
+            raise AssertionError(f"[{label}] expected >= 25 {dir_name} transport packets, got {len(counters)}")
+        for k in range(len(counters) - 1):
+            if counters[k] >= counters[k + 1]:
+                raise AssertionError(f"[{label}] {dir_name} transport counters not strictly increasing at idx {k}: {counters[k]} -> {counters[k + 1]}")
+
+    if not init_sizes or not resp_sizes:
+        raise AssertionError(f"[{label}] missing handshake packets: init={len(init_sizes)} resp={len(resp_sizes)}")
+
+    return {
+        "init_sizes": init_sizes,
+        "resp_sizes": resp_sizes,
+        "cookie_sizes": cookie_sizes,
+        "data_transport_sizes": data_transport_sizes,
+        "all_transport_sizes": all_transport_sizes,
+        "distinct_h4": distinct_h4,
+        "c2s_count": len(counters_c2s),
+        "s2c_count": len(counters_s2c),
+        "max_len": max(all_sizes),
+    }
+
+
+def cmd_compare_pcaps(args):
+    h1_r = _parse_h_range(args.h1)
+    h2_r = _parse_h_range(args.h2)
+    h3_r = _parse_h_range(args.h3)
+    h4_r = _parse_h_range(args.h4)
+    assert h1_r and h2_r and h3_r and h4_r
+
+    hpk_bytes: bytes | None = None
+    if args.hpk:
+        hpk_bytes = base64.b64decode(args.hpk)
+        if len(hpk_bytes) != 32:
+            raise ValueError(f"--hpk must decode to 32 bytes, got {len(hpk_bytes)}")
+
+    cps_specs = [_parse_cps_spec(s) for s in args.cps_specs]
+    ref_port = args.ref_port if args.ref_port > 0 else args.port
+    ours_port = args.ours_port if args.ours_port > 0 else args.port
+
+    ref = _analyze_pcap_for_compare(
+        "ref", args.ref_pcap, ref_port, args.s1, args.s2, args.s3, args.s4,
+        h1_r, h2_r, h3_r, h4_r, args.jc, args.jmin, args.jmax, hpk_bytes, cps_specs, args.random_trailers,
+    )
+    ours = _analyze_pcap_for_compare(
+        "ours", args.ours_pcap, ours_port, args.s1, args.s2, args.s3, args.s4,
+        h1_r, h2_r, h3_r, h4_r, args.jc, args.jmin, args.jmax, hpk_bytes, cps_specs, args.random_trailers,
+    )
+
+    if args.expect_distinct_h4:
+        if len(ref["distinct_h4"]) < 2 or len(ours["distinct_h4"]) < 2:
+            raise AssertionError(
+                f"expected >= 2 distinct H4 values in both captures, got ref={len(ref['distinct_h4'])} ours={len(ours['distinct_h4'])}"
+            )
+
+    ref_data_set = sorted(set(ref["data_transport_sizes"]))
+    ours_data_set = sorted(set(ours["data_transport_sizes"]))
+    if not args.random_trailers:
+        want_init = {args.s1 + 148}
+        want_resp = {args.s2 + 92}
+        if set(ref["init_sizes"]) != want_init or set(ours["init_sizes"]) != want_init:
+            raise AssertionError(f"Init size mismatch: want={want_init} ref={set(ref['init_sizes'])} ours={set(ours['init_sizes'])}")
+        if set(ref["resp_sizes"]) != want_resp or set(ours["resp_sizes"]) != want_resp:
+            raise AssertionError(f"Resp size mismatch: want={want_resp} ref={set(ref['resp_sizes'])} ours={set(ours['resp_sizes'])}")
+        if args.expect_exact_transport_sizes:
+            if ref_data_set != ours_data_set or len(ref_data_set) < 5:
+                raise AssertionError(f"Exact transport size set mismatch: ref={ref_data_set} ours={ours_data_set}")
+    else:
+        if min(ref["init_sizes"]) < args.s1 + 148 or min(ours["init_sizes"]) < args.s1 + 148:
+            raise AssertionError(f"RandomTrailers Init shorter than s1+148: ref={ref['init_sizes']} ours={ours['init_sizes']}")
+        if min(ref["resp_sizes"]) < args.s2 + 92 or min(ours["resp_sizes"]) < args.s2 + 92:
+            raise AssertionError(f"RandomTrailers Resp shorter than s2+92: ref={ref['resp_sizes']} ours={ours['resp_sizes']}")
+        if ref["max_len"] > 1472 or ours["max_len"] > 1472:
+            raise AssertionError(f"Wire UDP payload exceeded 1472B MTU budget: ref_max={ref['max_len']} ours_max={ours['max_len']}")
+        if len(ref_data_set) <= 5 or len(ours_data_set) <= 5:
+            raise AssertionError(f"Expected randomized transport size spread (>5 distinct sizes), got ref={len(ref_data_set)} ours={len(ours_data_set)}")
+
+    print(
+        f"COMPARE_PCAPS_OK ref_init={sorted(set(ref['init_sizes']))} ours_init={sorted(set(ours['init_sizes']))} "
+        f"ref_resp={sorted(set(ref['resp_sizes']))} ours_resp={sorted(set(ours['resp_sizes']))} "
+        f"ref_data_sizes={ref_data_set if not args.random_trailers else len(ref_data_set)} "
+        f"ours_data_sizes={ours_data_set if not args.random_trailers else len(ours_data_set)} "
+        f"distinct_h4=({len(ref['distinct_h4'])},{len(ours['distinct_h4'])}) "
+        f"pkts=({ref['c2s_count']}/{ref['s2c_count']},{ours['c2s_count']}/{ours['s2c_count']})"
+    )
+
+
 def main():
     p = argparse.ArgumentParser()
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -513,6 +908,16 @@ def main():
     s_udp.add_argument("--size", type=int, default=512)
     s_udp.add_argument("--timeout", type=float, default=12.0)
 
+    s_up = sub.add_parser("udp-probe")
+    s_up.add_argument("--socks", default="")
+    s_up.add_argument("--src-ip", default="")
+    s_up.add_argument("--src-port", type=int, default=0)
+    s_up.add_argument("--dst-ip", required=True)
+    s_up.add_argument("--dst-port", type=int, required=True)
+    s_up.add_argument("--sizes", default="64,128,300,700,1100")
+    s_up.add_argument("--count", type=int, default=5)
+    s_up.add_argument("--timeout", type=float, default=12.0)
+
     s_pc = sub.add_parser("verify-pcap")
     s_pc.add_argument("--pcap", required=True)
     s_pc.add_argument("--port", type=int, default=51820)
@@ -533,6 +938,29 @@ def main():
     s_pc.add_argument("--h4", default="")
     s_pc.add_argument("--expect-trailers", action="store_true")
 
+    s_cmp = sub.add_parser("compare-pcaps")
+    s_cmp.add_argument("--ref-pcap", required=True)
+    s_cmp.add_argument("--ours-pcap", required=True)
+    s_cmp.add_argument("--port", type=int, default=51820)
+    s_cmp.add_argument("--ref-port", type=int, default=0)
+    s_cmp.add_argument("--ours-port", type=int, default=0)
+    s_cmp.add_argument("--s1", type=int, default=0)
+    s_cmp.add_argument("--s2", type=int, default=0)
+    s_cmp.add_argument("--s3", type=int, default=0)
+    s_cmp.add_argument("--s4", type=int, default=0)
+    s_cmp.add_argument("--h1", default="1")
+    s_cmp.add_argument("--h2", default="2")
+    s_cmp.add_argument("--h3", default="3")
+    s_cmp.add_argument("--h4", default="4")
+    s_cmp.add_argument("--jc", type=int, default=0)
+    s_cmp.add_argument("--jmin", type=int, default=0)
+    s_cmp.add_argument("--jmax", type=int, default=0)
+    s_cmp.add_argument("--hpk", default="")
+    s_cmp.add_argument("--cps-specs", action="append", default=[])
+    s_cmp.add_argument("--random-trailers", action="store_true")
+    s_cmp.add_argument("--expect-exact-transport-sizes", action="store_true")
+    s_cmp.add_argument("--expect-distinct-h4", action="store_true")
+
     sub.add_parser("gen-hpk")
 
     args = p.parse_args()
@@ -544,8 +972,12 @@ def main():
         cmd_bench_tcp(args)
     elif args.cmd == "udp-check":
         cmd_udp_check(args)
+    elif args.cmd == "udp-probe":
+        cmd_udp_probe(args)
     elif args.cmd == "verify-pcap":
         cmd_verify_pcap(args)
+    elif args.cmd == "compare-pcaps":
+        cmd_compare_pcaps(args)
     elif args.cmd == "gen-hpk":
         while True:
             raw = os.urandom(32)

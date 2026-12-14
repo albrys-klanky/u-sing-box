@@ -1053,6 +1053,38 @@ EOF
   wait_tcp_port ns_cli 127.0.0.1 1080 || die "WG SOCKS port 1080 never opened in g6"
   wait_tcp_port ns_cli 127.0.0.1 1081 || die "AWG SOCKS port 1081 never opened in g6"
 
+  # Verify wire-packet layout & exact size identity between built-in wireguard (port 51820) and clean awg (port 51821)
+  ip netns exec ns_srv tcpdump --immediate-mode -i veth-srv -n -s 0 -U -w "$TMPDIR_E2E/g6_wg.pcap" "udp port 51820" >"$TMPDIR_E2E/g6_wg_td.log" 2>&1 &
+  local td_wg=$!
+  track_pid $td_wg
+  for _ in $(seq 1 40); do
+    grep -q "listening on" "$TMPDIR_E2E/g6_wg_td.log" 2>/dev/null && break
+    sleep 0.05
+  done
+  ip netns exec ns_cli python3 "$HELPER" udp-probe --socks 127.0.0.1:1080 --dst-ip 198.51.100.10 --dst-port 9001 --sizes 64,128,300,700,1100 --count 5 --timeout 15
+  sleep 0.3
+  kill -INT "$td_wg" 2>/dev/null || true
+  wait "$td_wg" 2>/dev/null || true
+
+  ip netns exec ns_srv tcpdump --immediate-mode -i veth-srv -n -s 0 -U -w "$TMPDIR_E2E/g6_awg.pcap" "udp port 51821" >"$TMPDIR_E2E/g6_awg_td.log" 2>&1 &
+  local td_awg=$!
+  track_pid $td_awg
+  for _ in $(seq 1 40); do
+    grep -q "listening on" "$TMPDIR_E2E/g6_awg_td.log" 2>/dev/null && break
+    sleep 0.05
+  done
+  ip netns exec ns_cli python3 "$HELPER" udp-probe --socks 127.0.0.1:1081 --dst-ip 198.51.100.10 --dst-port 9001 --sizes 64,128,300,700,1100 --count 5 --timeout 15
+  sleep 0.3
+  kill -INT "$td_awg" 2>/dev/null || true
+  wait "$td_awg" 2>/dev/null || true
+
+  python3 "$HELPER" compare-pcaps \
+    --ref-pcap "$TMPDIR_E2E/g6_wg.pcap" \
+    --ours-pcap "$TMPDIR_E2E/g6_awg.pcap" \
+    --ref-port 51820 \
+    --ours-port 51821 \
+    --expect-exact-transport-sizes
+
   # Warm up both tunnels (4 MiB each)
   ip netns exec ns_cli python3 "$HELPER" bench-tcp --socks 127.0.0.1:1080 --dst-ip 198.51.100.10 --dst-port 9000 --bytes 4194304 --timeout 30
   ip netns exec ns_cli python3 "$HELPER" bench-tcp --socks 127.0.0.1:1081 --dst-ip 198.51.100.10 --dst-port 9000 --bytes 4194304 --timeout 30
@@ -1061,13 +1093,23 @@ EOF
   local awg_samples=()
   for run in 1 2 3 4 5; do
     local out_wg out_awg mib_wg mib_awg
-    out_wg="$(ip netns exec ns_cli python3 "$HELPER" bench-tcp --socks 127.0.0.1:1080 --dst-ip 198.51.100.10 --dst-port 9000 --bytes 33554432 --timeout 90)"
-    mib_wg="$(echo "$out_wg" | sed -n 's/.*mib_s=\([0-9.]*\).*/\1/p')"
-    [ -n "$mib_wg" ] || die "failed to parse wireguard mib_s from: $out_wg"
+    if [ $((run % 2)) -eq 1 ]; then
+      out_wg="$(ip netns exec ns_cli python3 "$HELPER" bench-tcp --socks 127.0.0.1:1080 --dst-ip 198.51.100.10 --dst-port 9000 --bytes 33554432 --timeout 90)"
+      mib_wg="$(echo "$out_wg" | sed -n 's/.*mib_s=\([0-9.]*\).*/\1/p')"
+      [ -n "$mib_wg" ] || die "failed to parse wireguard mib_s from: $out_wg"
 
-    out_awg="$(ip netns exec ns_cli python3 "$HELPER" bench-tcp --socks 127.0.0.1:1081 --dst-ip 198.51.100.10 --dst-port 9000 --bytes 33554432 --timeout 90)"
-    mib_awg="$(echo "$out_awg" | sed -n 's/.*mib_s=\([0-9.]*\).*/\1/p')"
-    [ -n "$mib_awg" ] || die "failed to parse awg mib_s from: $out_awg"
+      out_awg="$(ip netns exec ns_cli python3 "$HELPER" bench-tcp --socks 127.0.0.1:1081 --dst-ip 198.51.100.10 --dst-port 9000 --bytes 33554432 --timeout 90)"
+      mib_awg="$(echo "$out_awg" | sed -n 's/.*mib_s=\([0-9.]*\).*/\1/p')"
+      [ -n "$mib_awg" ] || die "failed to parse awg mib_s from: $out_awg"
+    else
+      out_awg="$(ip netns exec ns_cli python3 "$HELPER" bench-tcp --socks 127.0.0.1:1081 --dst-ip 198.51.100.10 --dst-port 9000 --bytes 33554432 --timeout 90)"
+      mib_awg="$(echo "$out_awg" | sed -n 's/.*mib_s=\([0-9.]*\).*/\1/p')"
+      [ -n "$mib_awg" ] || die "failed to parse awg mib_s from: $out_awg"
+
+      out_wg="$(ip netns exec ns_cli python3 "$HELPER" bench-tcp --socks 127.0.0.1:1080 --dst-ip 198.51.100.10 --dst-port 9000 --bytes 33554432 --timeout 90)"
+      mib_wg="$(echo "$out_wg" | sed -n 's/.*mib_s=\([0-9.]*\).*/\1/p')"
+      [ -n "$mib_wg" ] || die "failed to parse wireguard mib_s from: $out_wg"
+    fi
 
     log "g6 round=$run: wg=${mib_wg} MiB/s, awg=${mib_awg} MiB/s"
     wg_samples+=("$mib_wg")
