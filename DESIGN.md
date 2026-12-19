@@ -24,7 +24,7 @@
 - `go.mod` **never** uses `replace github.com/sagernet/wireguard-go => ...` (and contains zero `replace` directives for `github.com/albrys-klanky/u-wireguard-go`).
 - `transport/wireguard/` and `protocol/wireguard/` remain **byte-for-byte untouched** (`git diff v1.14.9 -- transport/wireguard protocol/wireguard` is empty) and continue importing `github.com/sagernet/wireguard-go`.
 - The new endpoint (`"type": "awg"`) lives in isolated packages (`constant/`, `option/`, `transport/awg/`, `protocol/awg/`, `include/`) guarded by `-tags with_awg` (with an explicit `!with_awg` error stub).
-- To respect `sing-box`'s GPLv3 license and upstream naming restriction, the build script outputs a distinctly named binary (`sing-box-awg`) with a fork-tagged `constant.Version` (`1.14.9-awg3.1-fork`).
+- To respect `sing-box`'s GPLv3 license and upstream naming restriction, the build script outputs a distinctly named binary (`u-sing-box`) with a fork-tagged `constant.Version` (`1.14.9-u-sing-box`).
 
 ### 1.1 Architecture & Package Responsibilities
 

@@ -1,4 +1,4 @@
-# AmneziaWG 3.1 (`"type": "awg"`) Implementation Report
+# `u-sing-box` — AmneziaWG 3.1 (`"type": "awg"`) Implementation Report
 
 ## 1. Upstream Versions & Commits
 
@@ -12,7 +12,7 @@
 **Supply-chain & licensing rules:**
 - Zero unauthorized third-party `sing-box` forks were used or imported.
 - Original `wireguard` (`transport/wireguard/` and `protocol/wireguard/`) was **not modified** and has no `go.mod` `replace` rule.
-- Derivative builds use `sing-box-awg` with version `1.14.9-awg3.1-fork` and GPLv3 fork notice in `README.md`.
+- Derivative builds use `u-sing-box` with version `1.14.9-u-sing-box` and GPLv3 fork notice in `README.md`.
 
 ---
 
@@ -282,7 +282,7 @@ AmneziaWG 1.0 / 1.5 / 2.0 / 3.0 / 3.1 top-level fields (only explicitly configur
 
 ## 5. Build & Test Verification Summary
 
-- **Reproducible build script:** `./scripts/build-awg-linux-amd64.sh` (`CGO_ENABLED=0 GOOS=linux GOARCH=amd64`, `-tags "$(cat release/DEFAULT_BUILD_TAGS_OTHERS),with_awg"`, `-ldflags "-X 'github.com/sagernet/sing-box/constant.Version=1.14.9-awg3.1-fork' $(cat release/LDFLAGS)"`)
+- **Reproducible build script:** `./scripts/build-awg-linux-amd64.sh` (`CGO_ENABLED=0 GOOS=linux GOARCH=amd64`, `-tags "$(cat release/DEFAULT_BUILD_TAGS_OTHERS),with_awg"`, `-ldflags "-X 'github.com/sagernet/sing-box/constant.Version=1.14.9-u-sing-box' $(cat release/LDFLAGS)"`)
 - **Reproducible E2E matrix script:** `sudo ./scripts/e2e-awg-netns.sh`
 - **Reproducible Interop oracle script:** `sudo ./scripts/e2e-awg-interop.sh` (runs in CI alongside `e2e-awg-netns.sh` against pinned `amnezia-vpn/amneziawg-go` `v3.1.20261116` / `08fe3d33bbb116be09a6183d02609311b8b0c9e8`)
 - **Scheduled continuous fuzzing:** `.github/workflows/fuzz.yml` in `u-sing-box` (`FuzzValidateCPSSyntax`, `FuzzAWGOptionJSON`) and `.github/workflows/fuzz.yml` in `albrys-klanky/u-wireguard-go` (`FuzzAWGParseCPS`, `FuzzAWGParseUintRange`, `FuzzAWGReceiveAndDemux`) running daily at `cron: '17 3 * * *'` + `workflow_dispatch`
@@ -297,6 +297,7 @@ AmneziaWG 1.0 / 1.5 / 2.0 / 3.0 / 3.1 top-level fields (only explicitly configur
 - `go vet -tags "with_gvisor,with_awg" ./option/... ./transport/awg/... ./protocol/awg/... ./include/...` -> **PASS**
 - `go test -race -count=1 -tags "with_gvisor,with_awg" -ldflags "$(cat release/LDFLAGS)" ./option/... ./transport/awg/... ./protocol/awg/...` -> **PASS** (`option` 1.060s, `transport/awg` 1.034s, `protocol/awg` 1.067s)
 - `!with_awg` negative check: non-AWG build (`check`) exits non-zero with `AWG (AmneziaWG) is not included in this build, rebuild with -tags with_awg` -> **PASS**
+- Minimal build (`-tags "with_gvisor,with_awg"`), `u-sing-box version`, and `u-sing-box schema` -> **PASS**
 
 ### Gate 3A — Local `ip netns` E2E Matrix (MTU 1500, All 6 Groups Passed)
 1. **Group 1 (`awg31` + HPK/trailer `tcpdump` proof, `awg20`, `awg10`, `disparate` `S1..S4`/wide `H1..H4`, `warp_reserved` + target domain resolution):** `TCP_OK` (262144B + 65536B via `echo.awg.test`), `UDP_OK` (32x900B), `PCAP_OK total_udp=526 min_len=4 max_len=1412 i1=True i5=True std_wg_plain=False init_hpk=1 resp_hpk=1 cookie_hpk=0 transport_hpk=515 distinct_h4=501 trailer_observed=True` -> **PASS**
