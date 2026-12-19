@@ -8,6 +8,9 @@
 /dist/
 /sing-box
 /sing-box.exe
+/u-sing-box
+/u-sing-box-*
+/sing-box-awg
 /build/
 /*.jar
 /*.aar

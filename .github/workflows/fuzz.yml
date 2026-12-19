@@ -1,0 +1,90 @@
+name: Fuzz (AWG)
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+    inputs:
+      fuzz_time:
+        description: "Per-target fuzzing duration (e.g. 30s)"
+        required: true
+        type: string
+        default: "30s"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz-awg-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fuzz:
+    name: Daily Randomized Fuzz (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: FuzzValidateCPSSyntax
+            module: .
+            pkg: ./transport/awg
+            target: FuzzValidateCPSSyntax
+            tags: with_gvisor,with_awg
+          - name: FuzzAWGOptionJSON
+            module: .
+            pkg: ./option
+            target: FuzzAWGOptionJSON
+            tags: with_gvisor,with_awg
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.12'
+          cache: true
+          cache-dependency-path: '**/go.sum'
+
+      - name: Run fuzz target
+        shell: bash
+        env:
+          FUZZ_MOD: ${{ matrix.module }}
+          FUZZ_PKG: ${{ matrix.pkg }}
+          FUZZ_TARGET: ${{ matrix.target }}
+          FUZZ_TAGS: ${{ matrix.tags }}
+          FUZZ_TIME: ${{ inputs.fuzz_time || '30s' }}
+        run: |
+          set -euo pipefail
+          if ! [[ "${FUZZ_TIME}" =~ ^[0-9]+(s|m)$ ]]; then
+            echo "Invalid fuzz_time '${FUZZ_TIME}', expected e.g. 30s or 2m" >&2
+            exit 1
+          fi
+          LDFLAGS="$(tr -d '\n' < release/LDFLAGS)"
+          GO_ARGS=(-run='^$' "-fuzz=^${FUZZ_TARGET}\$" "-fuzztime=${FUZZ_TIME}")
+          if [ -n "${FUZZ_TAGS}" ]; then
+            GO_ARGS+=("-tags=${FUZZ_TAGS}")
+          fi
+          if [ "${FUZZ_MOD}" = "." ]; then
+            GO_ARGS+=("-ldflags=${LDFLAGS}")
+          fi
+          (
+            cd "${FUZZ_MOD}"
+            go test "${GO_ARGS[@]}" "${FUZZ_PKG}"
+          )
+
+      - name: Upload failing fuzz corpus
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-corpus-${{ matrix.target }}
+          path: |
+            transport/awg/testdata/fuzz
+            option/testdata/fuzz
+          if-no-files-found: ignore
+          retention-days: 14

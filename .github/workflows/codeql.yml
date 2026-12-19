@@ -36,7 +36,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '~1.26'
+          go-version: '1.26.12'
           cache: true
           cache-dependency-path: '**/go.sum'
 
@@ -49,32 +49,19 @@ jobs:
           build-mode: manual
           queries: security-extended
 
-      - name: Build Go targets (including with_awg and third_party/wireguard-awg when present)
+      - name: Build Go targets (including with_awg when present)
         shell: bash
         run: |
           set -euo pipefail
           go mod verify
-          # Pre-PR #2 bootstrap indicator: include/amneziawg.go and third_party/wireguard-awg
-          # only exist after feat/amneziawg-3.1 merges into u-main, and must stay consistent.
-          HAS_AWG="$([ -f include/amneziawg.go ] && echo true || echo false)"
-          HAS_AWG_MOD="$([ -d third_party/wireguard-awg ] && echo true || echo false)"
-          if [ "${HAS_AWG}" != "${HAS_AWG_MOD}" ]; then
-            echo "Inconsistent AmneziaWG layout: include/amneziawg.go (${HAS_AWG}) vs third_party/wireguard-awg (${HAS_AWG_MOD})" >&2
-            exit 1
-          fi
+          # Pre-PR #2 bootstrap indicator: include/awg.go arrives with feat/amneziawg-3.1.
+          HAS_AWG="$([ -f include/awg.go ] && echo true || echo false)"
           TAGS="$(tr -d '\n' < release/DEFAULT_BUILD_TAGS_OTHERS)"
           if [ "${HAS_AWG}" = "true" ]; then
             TAGS="${TAGS},with_awg"
           fi
           LDFLAGS="$(tr -d '\n' < release/LDFLAGS)"
           go build -tags "${TAGS}" -ldflags "${LDFLAGS}" -o /tmp/u-sing-box-codeql ./cmd/sing-box
-          if [ "${HAS_AWG_MOD}" = "true" ]; then
-            (
-              cd third_party/wireguard-awg
-              go mod verify
-              go build ./...
-            )
-          fi
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4
