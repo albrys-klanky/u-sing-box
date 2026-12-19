@@ -34,7 +34,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '~1.26'
+          go-version: '1.26.12'
           cache: true
           cache-dependency-path: '**/go.sum'
 
@@ -44,9 +44,8 @@ jobs:
         run: |
           set -euo pipefail
           {
-            echo "has_awg=$([ -f include/amneziawg.go ] && echo true || echo false)"
-            echo "has_awg_mod=$([ -d third_party/wireguard-awg ] && echo true || echo false)"
-            echo "has_e2e=$([ -x scripts/e2e-awg-netns.sh ] && echo true || echo false)"
+            echo "has_awg=$([ -f include/awg.go ] && echo true || echo false)"
+            echo "has_e2e=$([ -x scripts/e2e-awg-netns.sh ] && [ -x scripts/e2e-awg-interop.sh ] && echo true || echo false)"
             echo "has_build_script=$([ -x scripts/build-awg-linux-amd64.sh ] && echo true || echo false)"
           } >> "$GITHUB_OUTPUT"
 
@@ -61,20 +60,36 @@ jobs:
           UPSTREAM_TAG="$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*-u.*')"
           echo "Checking WireGuard isolation against upstream base tag: ${UPSTREAM_TAG}"
           git diff --exit-code "${UPSTREAM_TAG}" -- transport/wireguard protocol/wireguard
-          if ! go mod edit -json | jq -e '[.Replace[]? | select(.Old.Path == "github.com/sagernet/wireguard-go")] | length == 0' >/dev/null; then
-            echo "Forbidden replace directive for github.com/sagernet/wireguard-go found in go.mod" >&2
+          if ! go mod edit -json | jq -e '[.Replace[]? | select(.Old.Path == "github.com/sagernet/wireguard-go" or .Old.Path == "github.com/albrys-klanky/u-wireguard-go")] | length == 0' >/dev/null; then
+            echo "Forbidden replace directive for wireguard-go/u-wireguard-go found in go.mod" >&2
             exit 1
           fi
           if [ "${HAS_AWG}" = "true" ]; then
             if [ "${HAS_E2E}" != "true" ]; then
-              echo "AmneziaWG is present (include/amneziawg.go) but executable scripts/e2e-awg-netns.sh is missing" >&2
+              echo "AWG is present (include/awg.go) but executable scripts/e2e-awg-netns.sh or scripts/e2e-awg-interop.sh is missing" >&2
+              exit 1
+            fi
+            if ! go mod edit -json | jq -e '[.Require[]? | select(.Path == "github.com/albrys-klanky/u-wireguard-go")] | length == 1' >/dev/null; then
+              echo "go.mod must directly require github.com/albrys-klanky/u-wireguard-go" >&2
               exit 1
             fi
             TAGS="$(tr -d '\n' < release/DEFAULT_BUILD_TAGS_OTHERS),with_awg"
             DEPS="$(go list -tags "${TAGS}" -deps ./protocol/wireguard)"
             grep -q '^github\.com/sagernet/wireguard-go' <<< "$DEPS"
-            if grep -q 'wireguard-awg' <<< "$DEPS"; then
-              echo "protocol/wireguard unexpectedly depends on wireguard-awg" >&2
+            if grep -qE '(u-wireguard-go|wireguard-awg)' <<< "$DEPS"; then
+              echo "protocol/wireguard unexpectedly depends on u-wireguard-go or wireguard-awg" >&2
+              exit 1
+            fi
+            AWG_DEPS="$(go list -tags "${TAGS}" -deps ./protocol/awg)"
+            grep -q '^github\.com/albrys-klanky/u-wireguard-go' <<< "$AWG_DEPS"
+            if grep -q '^github\.com/sagernet/wireguard-go' <<< "$AWG_DEPS"; then
+              echo "protocol/awg unexpectedly depends on github.com/sagernet/wireguard-go" >&2
+              exit 1
+            fi
+            NO_AWG_TAGS="$(tr -d '\n' < release/DEFAULT_BUILD_TAGS_OTHERS)"
+            NO_AWG_DEPS="$(go list -tags "${NO_AWG_TAGS}" -deps ./cmd/sing-box)"
+            if grep -qE '(u-wireguard-go|wireguard-awg)' <<< "$NO_AWG_DEPS"; then
+              echo "!with_awg build unexpectedly pulls u-wireguard-go or wireguard-awg" >&2
               exit 1
             fi
           fi
@@ -92,27 +107,16 @@ jobs:
             -o /tmp/u-sing-box-no-awg \
             ./cmd/sing-box
           /tmp/u-sing-box-no-awg version
-          if [ -f include/amneziawg_stub.go ]; then
-            printf '{"endpoints":[{"type":"amneziawg","tag":"awg-stub"}]}\n' > /tmp/awg-stub-check.json
+          if [ -f include/awg_stub.go ]; then
+            printf '{"endpoints":[{"type":"awg","tag":"awg-stub"}]}\n' > /tmp/awg-stub-check.json
             if OUT="$(/tmp/u-sing-box-no-awg check -c /tmp/awg-stub-check.json 2>&1)"; then
-              echo "Expected non-zero exit when checking amneziawg without with_awg" >&2
+              echo "Expected non-zero exit when checking awg without with_awg" >&2
               exit 1
             fi
             echo "$OUT"
+            grep -q "is not included in this build" <<< "$OUT"
             grep -q "with_awg" <<< "$OUT"
           fi
-
-      - name: Vet and race-test third_party/wireguard-awg
-        if: steps.detect.outputs.has_awg_mod == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          (
-            cd third_party/wireguard-awg
-            go mod verify
-            go vet ./...
-            go test -race -count=1 ./...
-          )
 
       - name: Vet and run full root Go test suite
         shell: bash
@@ -127,11 +131,11 @@ jobs:
             FULL_TAGS="${BASE_TAGS},with_awg"
           fi
           # Upstream daemon/managed_service.go and experimental/libbox/debug.go trigger unsafeptr checks;
-          # run full tree vet with -unsafeptr=false and strict vet on CLI/options and AmneziaWG packages.
+          # run full tree vet with -unsafeptr=false and strict vet on CLI/options and AWG packages.
           go vet -unsafeptr=false -tags "${FULL_TAGS}" ./...
           go vet -tags "${BASE_TAGS}" ./cmd/sing-box ./constant/... ./option/...
           if [ "${HAS_AWG}" = "true" ]; then
-            go vet -tags "${FULL_TAGS}" ./option/... ./transport/amneziawg/... ./protocol/amneziawg/... ./include/...
+            go vet -tags "${FULL_TAGS}" ./option/... ./transport/awg/... ./protocol/awg/... ./include/...
           fi
           go test -race -exec sudo -count=1 -tags "${FULL_TAGS}" -ldflags "${LDFLAGS}" ./...
 
@@ -173,8 +177,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     needs: build-and-unit
-    # Pre-PR #2 bootstrap guard: u-main does not contain scripts/e2e-awg-netns.sh until PR #2 merges.
-    # Once include/amneziawg.go exists, build-and-unit fails hard if executable scripts/e2e-awg-netns.sh is missing.
+    # Pre-PR #2 bootstrap guard: u-main does not contain E2E scripts until PR #2 merges.
+    # Once include/awg.go exists, build-and-unit fails hard if executable scripts/e2e-awg-*.sh are missing.
     if: needs.build-and-unit.outputs.has_e2e == 'true'
     steps:
       - name: Checkout
@@ -186,7 +190,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '~1.26'
+          go-version: '1.26.12'
           cache: true
           cache-dependency-path: '**/go.sum'
 
@@ -205,8 +209,25 @@ jobs:
           set -euo pipefail
           ./scripts/build-awg-linux-amd64.sh /tmp/u-sing-box-e2e
 
+      - name: Build official amneziawg-go oracle for interop
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/amneziawg-go-oracle-src
+          git clone --depth 1 --branch v3.1.20261116 https://github.com/amnezia-vpn/amneziawg-go.git /tmp/amneziawg-go-oracle-src
+          got_sha="$(git -C /tmp/amneziawg-go-oracle-src rev-parse HEAD)"
+          [ "$got_sha" = "08fe3d33bbb116be09a6183d02609311b8b0c9e8" ] || { echo "unexpected amneziawg-go SHA: $got_sha" >&2; exit 1; }
+          (cd /tmp/amneziawg-go-oracle-src && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /tmp/amneziawg-go-oracle .)
+          rm -rf /tmp/amneziawg-go-oracle-src
+
       - name: Run netns E2E matrix
         shell: bash
         run: |
           set -euo pipefail
           sudo env "PATH=$PATH" BIN=/tmp/u-sing-box-e2e ./scripts/e2e-awg-netns.sh
+
+      - name: Run amneziawg-go interop matrix
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo env "PATH=$PATH" BIN=/tmp/u-sing-box-e2e AWG_ORACLE_BIN=/tmp/amneziawg-go-oracle ./scripts/e2e-awg-interop.sh
