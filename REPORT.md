@@ -7,7 +7,7 @@
 | Base application | `SagerNet/sing-box` | `v1.14.9` | `45705f2fd5aaece9b64ee55802b5ec04e658c6a0` |
 | WireGuard baseline engine (forked by `albrys-klanky/u-wireguard-go` & used directly by untouched `"wireguard"`) | `SagerNet/wireguard-go` | `v0.0.8-0.20261125120826-afd160a056dc` | `afd160a056dc45a17d04fad4c4647fa7144f00c5` |
 | Official AWG protocol reference & automated CI interop oracle | `amnezia-vpn/amneziawg-go` | `v3.1.20261116` | `08fe3d33bbb116be09a6183d02609311b8b0c9e8` |
-| Standalone AWG 3.1 engine fork | [`albrys-klanky/u-wireguard-go`](https://github.com/albrys-klanky/u-wireguard-go) (`github.com/albrys-klanky/u-wireguard-go`) | `v0.0.8-0.20261214164431-c850776d190d` | `c850776d190df8ec0da121e146faaa3aeaabd935` |
+| Standalone AWG 3.1 engine fork | [`albrys-klanky/u-wireguard-go`](https://github.com/albrys-klanky/u-wireguard-go) (`github.com/albrys-klanky/u-wireguard-go`) | `v0.0.8-0.20261214183115-b2c61bab570d` | `b2c61bab570d1b1e8b76fe566998eec09d5a538f` |
 
 **Supply-chain & licensing rules:**
 - Zero unauthorized third-party `sing-box` forks were used or imported.
@@ -19,7 +19,7 @@
 ## 2. File Inventory & Original `wireguard` Isolation
 
 ### Modified `sing-box` Files (minimal integration points)
-- `go.mod` — added `require github.com/albrys-klanky/u-wireguard-go v0.0.8-0.20261214164431-c850776d190d` (zero `replace` directives on `github.com/sagernet/wireguard-go` or `github.com/albrys-klanky/u-wireguard-go`)
+- `go.mod` — added `require github.com/albrys-klanky/u-wireguard-go v0.0.8-0.20261214183115-b2c61bab570d` (zero `replace` directives on `github.com/sagernet/wireguard-go` or `github.com/albrys-klanky/u-wireguard-go`)
 - `constant/proxy.go` — added `TypeAWG = "awg"` and `"AWG"` display name
 - `include/registry.go` — registered `awg` endpoint options/builder hooks
 - `README.md` — added GPLv3 fork identification notice
@@ -29,7 +29,7 @@
 - `include/awg.go` (`//go:build with_awg`), `include/awg_stub.go` (`//go:build !with_awg`)
 - `transport/awg/`: `endpoint.go`, `endpoint_options.go`, `endpoint_test.go`, `client_bind.go`, `device.go`, `device_stack.go`, `device_stack_gonet.go`, `device_stack_stub.go`, `device_system.go`, `device_system_stack.go`, `port.go`
 - `protocol/awg/`: `endpoint.go`, `endpoint_test.go`
-- External engine module [`albrys-klanky/u-wireguard-go`](https://github.com/albrys-klanky/u-wireguard-go/pull/5) — isolated MIT fork of `SagerNet/wireguard-go` (`26` modified upstream files: `+1282/-200`, plus `8` `device/awg_*.go` files and `README.md` covering AWG 1.0–3.1 wire logic, conditional `device/`-isolated WARP `reserved` support, crypto/no-leak tests, wire-effect & `TestCleanWGWireIdentity` tests, and fuzzers)
+- External engine module [`albrys-klanky/u-wireguard-go`](https://github.com/albrys-klanky/u-wireguard-go/pull/5) — isolated MIT fork of `SagerNet/wireguard-go` (`27` modified upstream files: `+1412/-208`, plus `8` `device/awg_*.go` files and `README.md` covering AWG 1.0–3.1 wire logic, conditional `device/`-isolated WARP `reserved` support, crypto/no-leak tests, wire-effect & `TestCleanWGWireIdentity` tests, and fuzzers)
 - Docs, CI & scripts: `DESIGN.md`, `REPORT.md`, `scripts/build-awg-linux-amd64.sh`, `scripts/e2e-awg-netns.sh`, `scripts/e2e-awg-interop.sh`, `scripts/e2e_awg_helper.py`, `.github/workflows/fuzz.yml`, `.github/workflows/u-sing-box-ci.yml`
 
 ### Isolation Proof
@@ -287,11 +287,11 @@ AmneziaWG 1.0 / 1.5 / 2.0 / 3.0 / 3.1 top-level fields (only explicitly configur
 - **Reproducible Interop oracle script:** `sudo ./scripts/e2e-awg-interop.sh` (runs in CI alongside `e2e-awg-netns.sh` against pinned `amnezia-vpn/amneziawg-go` `v3.1.20261116` / `08fe3d33bbb116be09a6183d02609311b8b0c9e8`)
 - **Scheduled continuous fuzzing:** `.github/workflows/fuzz.yml` in `u-sing-box` (`FuzzValidateCPSSyntax`, `FuzzAWGOptionJSON`) and `.github/workflows/fuzz.yml` in `albrys-klanky/u-wireguard-go` (`FuzzAWGParseCPS`, `FuzzAWGParseUintRange`, `FuzzAWGReceiveAndDemux`) running daily at `cron: '17 3 * * *'` + `workflow_dispatch`
 
-### Gate 1 — External Fork Engine (`albrys-klanky/u-wireguard-go` @ `c850776d`)
-- `go vet ./...` and `go test -race -count=1 ./...` -> **PASS** (`device` 15.376s), including:
+### Gate 1 — External Fork Engine (`albrys-klanky/u-wireguard-go` @ `b2c61bab`)
+- `go vet ./...`, cross-OS builds/vet (`windows/amd64`, `darwin/amd64`, `darwin/arm64`, `linux/arm64`, `freebsd/amd64`), and `go test -race -count=1 ./...` -> **PASS** (`device` 17.339s), including:
   - Cryptographic & safety suite (`device/awg_crypto_test.go`): plaintext/key zero-leakage across Plain/AWG1.0/AWG2.0/AWG3.1/WARP, AEAD tamper/nonce/tag + anti-replay rejection, buffer-reuse tail cleanliness, and 14-profile reliability matrix.
-  - Wire-effect & clean-identity verification (`device/awg_wire_test.go`): direct observation of `Jc`/`Jmin`/`Jmax`, `I1..I5`, HPK XOR masking + `S1..S4`/`H1..H4`, `ContentPaddingAddition` + `RandomTrailers`, custom timers (`rekey_after_time`, `rekey_timeout`, `reject_after_time`, `keepalive_timeout`, `max_handshake_attempts`), `persistent_keepalive_interval`, `DisableCookies`, and `TestCleanWGWireIdentity`.
-  - Fuzzing (`device/awg_fuzz_test.go`, `-fuzztime=5s` each): `FuzzAWGParseCPS` (`81,948` execs), `FuzzAWGParseUintRange` (`53,151` execs), and `FuzzAWGReceiveAndDemux` (`114,531` execs) -> **PASS**.
+  - Wire-effect, endpoint/timer regression & clean-identity verification (`device/awg_wire_test.go`, `device/awg_unit_test.go`): direct observation of `Jc`/`Jmin`/`Jmax`, `I1..I5`, HPK XOR masking + `S1..S4`/`H1..H4`, `ContentPaddingAddition` + `RandomTrailers`, custom timers (`rekey_after_time`, `rekey_timeout`, `reject_after_time`, `keepalive_timeout`, `max_handshake_attempts`), `persistent_keepalive_interval`, `DisableCookies`, `TestCleanWGWireIdentity`, value-equal endpoint `udpWindow` preservation (`TestPeerUDPWindowPersistsAcrossDistinctEndpointPointers`), timer range validation & per-keypair latching (`TestAWGTimerRangeValidation`, `TestKeypairLatchesRangedLifetimes`), and lock-free `awgWireConfig` swap safety (`TestAWGLiveConfigAtomicSwapNoTornHPK`).
+  - Fuzzing (`device/awg_fuzz_test.go`, `-fuzztime=5s` each): `FuzzAWGParseCPS` (`66,363` execs), `FuzzAWGParseUintRange` (`40,556` execs), and `FuzzAWGReceiveAndDemux` (`81,014` execs) -> **PASS**.
 
 ### Gate 2 — `sing-box` Integration
 - `go vet -tags "with_gvisor,with_awg" ./option/... ./transport/awg/... ./protocol/awg/... ./include/...` -> **PASS**
