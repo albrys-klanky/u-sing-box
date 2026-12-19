@@ -8,15 +8,18 @@ HELPER="${SCRIPT_DIR}/e2e_awg_helper.py"
 TMPDIR_E2E="$(mktemp -d /tmp/awg-e2e.XXXXXX)"
 
 if [ -z "${BIN:-}" ]; then
-  if [ -x "${REPO_ROOT}/sing-box-awg" ]; then
+  if [ -x "${REPO_ROOT}/u-sing-box" ]; then
+    BIN="${REPO_ROOT}/u-sing-box"
+  elif [ -x "${REPO_ROOT}/sing-box-awg" ]; then
+    echo "WARNING: ${REPO_ROOT}/u-sing-box not found; falling back to deprecated ${REPO_ROOT}/sing-box-awg" >&2
     BIN="${REPO_ROOT}/sing-box-awg"
   else
     rm -rf "$TMPDIR_E2E"
-    echo "ERROR: BIN is not set and ${REPO_ROOT}/sing-box-awg was not found; build it first or pass BIN=/path/to/binary" >&2
+    echo "ERROR: BIN is not set and neither ${REPO_ROOT}/u-sing-box nor ${REPO_ROOT}/sing-box-awg was found; build it first or pass BIN=/path/to/binary" >&2
     exit 1
   fi
 fi
-RACE_BIN="${RACE_BIN:-${TMPDIR_E2E}/sing-box-awg-race}"
+RACE_BIN="${RACE_BIN:-${TMPDIR_E2E}/u-sing-box-race}"
 RACE_BUILD_TAGS="${RACE_BUILD_TAGS:-with_gvisor,with_wireguard,with_awg}"
 SKIP_RACE_BUILD="${SKIP_RACE_BUILD:-0}"
 
@@ -844,7 +847,7 @@ group5_race_shutdown_and_link_flap() {
       cd "$REPO_ROOT"
       PATH="/usr/local/go/bin:$PATH" GOCACHE="$TMPDIR_E2E/gocache" \
         CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build -race \
-        -ldflags "-X 'github.com/sagernet/sing-box/constant.Version=1.14.9-awg3.1-fork' $(cat release/LDFLAGS)" \
+        -ldflags "-X 'github.com/sagernet/sing-box/constant.Version=1.14.9-u-sing-box' $(cat release/LDFLAGS)" \
         -tags "$RACE_BUILD_TAGS" \
         -o "$RACE_BIN" ./cmd/sing-box
     )
