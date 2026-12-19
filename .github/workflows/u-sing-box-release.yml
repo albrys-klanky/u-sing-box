@@ -1,0 +1,273 @@
+name: u-sing-box Release
+
+on:
+  push:
+    tags:
+      - 'v*-u.*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Dry-run version string (builds artifact without publishing a GitHub Release)"
+        required: true
+        type: string
+        default: "1.14.9-u.0-dryrun"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: u-sing-box-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify Release Tag & Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.12'
+          cache: true
+          cache-dependency-path: '**/go.sum'
+
+      - name: Validate release version and u-main ancestry
+        id: meta
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          # Tag regex intentionally tracks stable upstream sing-box releases (vX.Y.Z).
+          # Tracking an upstream pre-release base would require extending this pattern.
+          if [ "${EVENT_NAME}" = "push" ]; then
+            TAG="${REF_NAME}"
+            if ! [[ "${TAG}" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)-u\.([0-9]+)(-[0-9A-Za-z.-]+)?$ ]]; then
+              echo "Invalid release tag '${TAG}'. Expected format: v<x.y.z>-u.<n> (optional prerelease suffix)." >&2
+              exit 1
+            fi
+            VERSION="${TAG#v}"
+            if [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-u\.[0-9]+-.+$ ]]; then
+              IS_PRERELEASE="true"
+            else
+              IS_PRERELEASE="false"
+            fi
+            UPSTREAM_TAG="${TAG%%-u.*}"
+            git rev-parse -q --verify "refs/tags/${UPSTREAM_TAG}^{commit}" >/dev/null || {
+              echo "Matching upstream base tag '${UPSTREAM_TAG}' not found in repository." >&2
+              exit 1
+            }
+            git fetch --no-tags origin "+refs/heads/u-main:refs/remotes/origin/u-main"
+            git merge-base --is-ancestor HEAD refs/remotes/origin/u-main || {
+              echo "Tagged commit HEAD is not an ancestor of u-main. Releases must be cut from u-main." >&2
+              exit 1
+            }
+          else
+            VERSION="${INPUT_VERSION#v}"
+            if ! [[ "${VERSION}" =~ ^([0-9]+\.[0-9]+\.[0-9]+)-u\.([0-9]+)(-[0-9A-Za-z.-]+)?$ ]]; then
+              echo "Invalid dry-run version '${INPUT_VERSION}'. Expected format: <x.y.z>-u.<n>(-suffix)." >&2
+              exit 1
+            fi
+            TAG="v${VERSION}"
+            IS_PRERELEASE="true"
+            UPSTREAM_TAG="v${VERSION%%-u.*}"
+            if ! git rev-parse -q --verify "refs/tags/${UPSTREAM_TAG}^{commit}" >/dev/null 2>&1; then
+              UPSTREAM_TAG="$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*-u.*')"
+            fi
+          fi
+          {
+            echo "tag=${TAG}"
+            echo "version=${VERSION}"
+            echo "is_prerelease=${IS_PRERELEASE}"
+            echo "upstream_tag=${UPSTREAM_TAG}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Verify AmneziaWG presence and WireGuard isolation
+        shell: bash
+        env:
+          UPSTREAM_TAG: ${{ steps.meta.outputs.upstream_tag }}
+        run: |
+          set -euo pipefail
+          if [ ! -f include/awg.go ] || [ ! -x scripts/build-awg-linux-amd64.sh ]; then
+            echo "AWG (AmneziaWG) packages or executable scripts/build-awg-linux-amd64.sh are not present on this commit yet; merge feat/amneziawg-3.1 into u-main before releasing." >&2
+            exit 1
+          fi
+          git diff --exit-code "${UPSTREAM_TAG}" -- transport/wireguard protocol/wireguard
+          go mod verify
+          if ! go mod edit -json | jq -e '[.Replace[]? | select(.Old.Path == "github.com/sagernet/wireguard-go" or .Old.Path == "github.com/albrys-klanky/u-wireguard-go")] | length == 0' >/dev/null; then
+            echo "Forbidden replace directive for wireguard-go/u-wireguard-go found in go.mod" >&2
+            exit 1
+          fi
+          if ! go mod edit -json | jq -e '[.Require[]? | select(.Path == "github.com/albrys-klanky/u-wireguard-go")] | length == 1' >/dev/null; then
+            echo "go.mod must directly require github.com/albrys-klanky/u-wireguard-go" >&2
+            exit 1
+          fi
+          TAGS="$(tr -d '\n' < release/DEFAULT_BUILD_TAGS_OTHERS),with_awg"
+          DEPS="$(go list -tags "${TAGS}" -deps ./protocol/wireguard)"
+          grep -q '^github\.com/sagernet/wireguard-go' <<< "$DEPS"
+          if grep -qE '(u-wireguard-go|wireguard-awg)' <<< "$DEPS"; then
+            echo "protocol/wireguard unexpectedly depends on u-wireguard-go or wireguard-awg" >&2
+            exit 1
+          fi
+          AWG_DEPS="$(go list -tags "${TAGS}" -deps ./protocol/awg)"
+          grep -q '^github\.com/albrys-klanky/u-wireguard-go' <<< "$AWG_DEPS"
+          if grep -q '^github\.com/sagernet/wireguard-go' <<< "$AWG_DEPS"; then
+            echo "protocol/awg unexpectedly depends on github.com/sagernet/wireguard-go" >&2
+            exit 1
+          fi
+          NO_AWG_TAGS="$(tr -d '\n' < release/DEFAULT_BUILD_TAGS_OTHERS)"
+          NO_AWG_DEPS="$(go list -tags "${NO_AWG_TAGS}" -deps ./cmd/sing-box)"
+          if grep -qE '(u-wireguard-go|wireguard-awg)' <<< "$NO_AWG_DEPS"; then
+            echo "!with_awg build unexpectedly pulls u-wireguard-go or wireguard-awg" >&2
+            exit 1
+          fi
+
+      - name: Run vet and race tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAGS="$(tr -d '\n' < release/DEFAULT_BUILD_TAGS_OTHERS),with_awg"
+          LDFLAGS="$(tr -d '\n' < release/LDFLAGS)"
+          go vet -tags "${TAGS}" ./option/... ./transport/awg/... ./protocol/awg/... ./include/...
+          go test -race -count=1 -tags "${TAGS}" -ldflags "${LDFLAGS}" ./option/... ./transport/awg/... ./protocol/awg/...
+
+  build:
+    name: Build & Attest (linux/amd64)
+    runs-on: ubuntu-latest
+    needs: verify
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.12'
+          cache: true
+          cache-dependency-path: '**/go.sum'
+
+      - name: Build static binary, package tarball, and generate SHA256SUMS
+        shell: bash
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p staging dist
+          U_SING_BOX_VERSION="${VERSION}" SING_BOX_AWG_VERSION="${VERSION}" \
+            ./scripts/build-awg-linux-amd64.sh ./staging/u-sing-box
+          ./staging/u-sing-box version
+          ./staging/u-sing-box schema > /dev/null
+          cp LICENSE README.md staging/
+          chmod 0755 staging/u-sing-box
+          chmod 0644 staging/LICENSE staging/README.md
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          ARCHIVE="u-sing-box-${VERSION}-linux-amd64.tar.gz"
+          tar --sort=name \
+            --mtime="@${SOURCE_DATE_EPOCH}" \
+            --owner=0 --group=0 --numeric-owner \
+            -C staging -cf - u-sing-box LICENSE README.md \
+            | gzip -n > "dist/${ARCHIVE}"
+          (cd dist && sha256sum "${ARCHIVE}" > SHA256SUMS && cat SHA256SUMS)
+
+      - name: Attest SLSA build provenance
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/u-sing-box-*-linux-amd64.tar.gz
+
+      - name: Upload release distribution artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: u-sing-box-release-dist
+          path: dist/
+          retention-days: 14
+
+  publish:
+    name: Publish GitHub Release
+    runs-on: ubuntu-latest
+    needs: [verify, build]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download release distribution artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: u-sing-box-release-dist
+          path: dist
+
+      - name: Create draft release, attach assets, and publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.verify.outputs.tag }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          IS_PRERELEASE: ${{ needs.verify.outputs.is_prerelease }}
+        run: |
+          set -euo pipefail
+          ARCHIVE="u-sing-box-${VERSION}-linux-amd64.tar.gz"
+          {
+            printf '### Verification\n\n'
+            printf '```bash\n'
+            printf 'sha256sum -c SHA256SUMS\n'
+            printf 'gh attestation verify %s -R %s\n' "${ARCHIVE}" "${GITHUB_REPOSITORY}"
+            printf '```\n'
+          } > /tmp/release-notes.md
+
+          PRERELEASE_ARGS=()
+          if [ "${IS_PRERELEASE}" = "true" ]; then
+            PRERELEASE_ARGS=(--prerelease)
+          fi
+
+          if EXISTING_DRAFT="$(gh release view "${TAG}" -R "${GITHUB_REPOSITORY}" --json isDraft --jq .isDraft 2>/dev/null)"; then
+            if [ "${EXISTING_DRAFT}" != "true" ]; then
+              echo "Published release '${TAG}' already exists; refusing to overwrite." >&2
+              exit 1
+            fi
+            gh release upload "${TAG}" \
+              "dist/${ARCHIVE}" \
+              dist/SHA256SUMS \
+              -R "${GITHUB_REPOSITORY}" \
+              --clobber
+            gh release edit "${TAG}" \
+              -R "${GITHUB_REPOSITORY}" \
+              --title "u-sing-box ${TAG}" \
+              --draft=false \
+              ${PRERELEASE_ARGS[@]+"${PRERELEASE_ARGS[@]}"}
+          else
+            gh release create "${TAG}" \
+              "dist/${ARCHIVE}" \
+              dist/SHA256SUMS \
+              -R "${GITHUB_REPOSITORY}" \
+              --draft \
+              --verify-tag \
+              --title "u-sing-box ${TAG}" \
+              --generate-notes \
+              --notes-file /tmp/release-notes.md \
+              ${PRERELEASE_ARGS[@]+"${PRERELEASE_ARGS[@]}"}
+            gh release edit "${TAG}" -R "${GITHUB_REPOSITORY}" --draft=false
+          fi
+
+          rm -f /tmp/release-notes.md
