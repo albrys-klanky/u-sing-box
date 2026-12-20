@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	filippo.io/age v1.3.1
-	github.com/albrys-klanky/u-wireguard-go v0.0.8-0.20261214183115-b2c61bab570d
+	github.com/albrys-klanky/u-wireguard-go v0.0.8-u.1
 	github.com/anthropics/anthropic-sdk-go v1.26.0
 	github.com/anytls/sing-anytls v0.0.11
 	github.com/caddyserver/certmagic v0.25.3-0.20260421143802-60d9d8b415d6
