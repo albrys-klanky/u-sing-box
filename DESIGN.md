@@ -15,7 +15,7 @@
   - Tag: `v3.1.20261116`
   - Commit SHA: `08fe3d33bbb116be09a6183d02609311b8b0c9e8`
 - **Engine Provenance & Verification:**
-  - The AWG 3.1 engine lives in a dedicated fork repository [`albrys-klanky/u-wireguard-go`](https://github.com/albrys-klanky/u-wireguard-go) (`module github.com/albrys-klanky/u-wireguard-go`, pinned in `go.mod` at `v0.0.8-0.20261214183115-b2c61bab570d` / `b2c61bab570d1b1e8b76fe566998eec09d5a538f`), forked from `SagerNet/wireguard-go @ afd160a056dc`, extended with full AmneziaWG 1.0 / 1.5 / 2.0 / 3.0 / 3.1 protocol support, and cross-checked directly against both the public AmneziaWG documentation (`https://docs.amnezia.org/documentation/amnezia-wg/`) and `amnezia-vpn/amneziawg-go` `v3.1.20261116`.
+  - The AWG 3.1 engine lives in a dedicated fork repository [`albrys-klanky/u-wireguard-go`](https://github.com/albrys-klanky/u-wireguard-go) (`module github.com/albrys-klanky/u-wireguard-go`, pinned in `go.mod` at `v0.0.8-u.1` / `e10c70828fa660ee665a3111172120364e856b10`), forked from `SagerNet/wireguard-go @ afd160a056dc`, extended with full AmneziaWG 1.0 / 1.5 / 2.0 / 3.0 / 3.1 protocol support, and cross-checked directly against both the public AmneziaWG documentation (`https://docs.amnezia.org/documentation/amnezia-wg/`) and `amnezia-vpn/amneziawg-go` `v3.1.20261116`.
   - Zero unauthorized third-party `sing-box` forks are copied or imported.
   - Automated black-box interop testing (`scripts/e2e-awg-interop.sh`) runs on every CI build against pinned `amnezia-vpn/amneziawg-go @ v3.1.20261116` (`08fe3d33bbb116be09a6183d02609311b8b0c9e8`).
 

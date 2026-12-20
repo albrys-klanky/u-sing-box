@@ -7,7 +7,7 @@
 | Base application | `SagerNet/sing-box` | `v1.14.9` | `45705f2fd5aaece9b64ee55802b5ec04e658c6a0` |
 | WireGuard baseline engine (forked by `albrys-klanky/u-wireguard-go` & used directly by untouched `"wireguard"`) | `SagerNet/wireguard-go` | `v0.0.8-0.20261125120826-afd160a056dc` | `afd160a056dc45a17d04fad4c4647fa7144f00c5` |
 | Official AWG protocol reference & automated CI interop oracle | `amnezia-vpn/amneziawg-go` | `v3.1.20261116` | `08fe3d33bbb116be09a6183d02609311b8b0c9e8` |
-| Standalone AWG 3.1 engine fork | [`albrys-klanky/u-wireguard-go`](https://github.com/albrys-klanky/u-wireguard-go) (`github.com/albrys-klanky/u-wireguard-go`) | `v0.0.8-0.20261214183115-b2c61bab570d` | `b2c61bab570d1b1e8b76fe566998eec09d5a538f` |
+| Standalone AWG 3.1 engine fork | [`albrys-klanky/u-wireguard-go`](https://github.com/albrys-klanky/u-wireguard-go) (`github.com/albrys-klanky/u-wireguard-go`) | `v0.0.8-u.1` | `e10c70828fa660ee665a3111172120364e856b10` |
 
 **Supply-chain & licensing rules:**
 - Zero unauthorized third-party `sing-box` forks were used or imported.
@@ -19,7 +19,7 @@
 ## 2. File Inventory & Original `wireguard` Isolation
 
 ### Modified `sing-box` Files (minimal integration points)
-- `go.mod` — added `require github.com/albrys-klanky/u-wireguard-go v0.0.8-0.20261214183115-b2c61bab570d` (zero `replace` directives on `github.com/sagernet/wireguard-go` or `github.com/albrys-klanky/u-wireguard-go`)
+- `go.mod` — added `require github.com/albrys-klanky/u-wireguard-go v0.0.8-u.1` (zero `replace` directives on `github.com/sagernet/wireguard-go` or `github.com/albrys-klanky/u-wireguard-go`)
 - `constant/proxy.go` — added `TypeAWG = "awg"` and `"AWG"` display name
 - `include/registry.go` — registered `awg` endpoint options/builder hooks
 - `README.md` — added GPLv3 fork identification notice
